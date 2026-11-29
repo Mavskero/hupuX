@@ -50,7 +50,7 @@ struct ImageViewer: View {
                     .offset(x: dismissOffset)
             }
             .contentShape(.rect)
-            .gesture(zoomGesture.simultaneously(with: panGesture(width: proxy.size.width)))
+            .simultaneousGesture(zoomGesture.simultaneously(with: panGesture(width: proxy.size.width)))
         }
         .presentationBackground(.clear)
         .statusBarHidden()
@@ -60,12 +60,16 @@ struct ImageViewer: View {
     private var viewerContent: some View {
         ZStack {
             if let image {
-                AnimatedImageView(image: image)
-                    .scaleEffect(scale)
-                    .offset(offset)
-                    .onTapGesture(count: 2) { toggleZoom() }
-                    .onTapGesture { if scale <= 1.05 { close() } }
-                    .onLongPressGesture { Task { await save() } }
+                Color.clear
+                    .overlay {
+                        AnimatedImageView(image: image)
+                            .scaleEffect(scale)
+                            .offset(offset)
+                            .allowsHitTesting(false)
+                    }
+                    .contentShape(.rect)
+                    .gesture(imageTaps)
+                    .simultaneousGesture(LongPressGesture().onEnded { _ in Task { await save() } })
                     .ignoresSafeArea()
             } else if failed {
                 Text("图片加载失败").foregroundStyle(.white.opacity(0.7))
@@ -102,6 +106,16 @@ struct ImageViewer: View {
     }
 
     // MARK: 手势
+
+    private var imageTaps: some Gesture {
+        TapGesture(count: 2).exclusively(before: TapGesture())
+            .onEnded { tap in
+                switch tap {
+                case .first: toggleZoom()
+                case .second: if scale <= 1.05 { close() }
+                }
+            }
+    }
 
     private var zoomGesture: some Gesture {
         MagnifyGesture()

@@ -65,7 +65,7 @@ struct AdaptiveTab<ListContent: View, SidebarContent: View>: View {
                             list(layout)
                                 .contentMargins(
                                     .bottom,
-                                    layout == .portrait ? max(0, 110 - proxy.safeAreaInsets.bottom) : 0,
+                                    layout == .portrait ? 110 : 0,
                                     for: .scrollContent
                                 )
                         }

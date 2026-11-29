@@ -71,7 +71,6 @@ struct SearchView: View {
                 content(columns: layout.feedColumns)
             }
             .background(Theme.appBg)
-            .hupuStatusBar(lightContent: layout == .portrait || ThemeSettings.shared.amoled)
         } sidebar: { expanded in
             ForEach(Scope.allCases, id: \.self) { option in
                 SidebarRow(title: option.title, icon: option.icon, expanded: expanded, selected: scope == option) {

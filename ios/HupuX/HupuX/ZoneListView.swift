@@ -22,7 +22,6 @@ struct ZoneListView: View {
                 content(category: layout == .compact ? nil : selectedCategory)
             }
             .background(Theme.appBg)
-            .hupuStatusBar(lightContent: layout == .portrait || ThemeSettings.shared.amoled)
         } sidebar: { expanded in
             SidebarRow(title: "全部专区", icon: "square.grid.2x2", expanded: expanded, selected: selectedCategory == nil) {
                 selectCategory(nil)

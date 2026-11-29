@@ -61,7 +61,6 @@ struct HomeView: View {
                 content(columns: layout.feedColumns)
             }
             .background(Theme.appBg)
-            .hupuStatusBar(lightContent: layout != .split || ThemeSettings.shared.amoled)
         } sidebar: { expanded in
             ForEach(Feed.allCases, id: \.self) { feed in
                 SidebarRow(title: feed.title, icon: feed.icon, expanded: expanded, selected: selectedFeed == feed) {
@@ -192,7 +191,7 @@ struct HomeView: View {
                 if !homeMatches.isEmpty {
                     TodayScoreStrip(matches: homeMatches).padding(.top, 10)
                 }
-                banner
+                HomeBanner(posts: bannerPosts)
                 LazyVGrid(columns: columns, spacing: 10) {
                     ForEach(posts, id: \.tid) { post in
                         TabRouteLink(value: PostRoute(tid: post.tid)) {
@@ -219,45 +218,6 @@ struct HomeView: View {
             lastMatchFetch = Date()
         }
         matchFetching = false
-    }
-
-    // 顶部图片轮播（取前 5 张带图的推荐帖）
-    @ViewBuilder private var banner: some View {
-        if !bannerPosts.isEmpty {
-            TabView {
-                ForEach(bannerPosts, id: \.tid) { post in
-                    TabRouteLink(value: PostRoute(tid: post.tid)) {
-                        ZStack(alignment: .bottomLeading) {
-                            AsyncImage(url: URL(string: post.images.first ?? "")) { phase in
-                                if case .success(let img) = phase { img.resizable().scaledToFill() }
-                                else { Theme.placeholder }
-                            }
-                            .frame(maxWidth: .infinity, maxHeight: .infinity)
-                            .clipped()
-                            LinearGradient(colors: [.clear, .black.opacity(0.65)], startPoint: .center, endPoint: .bottom)
-                            VStack(alignment: .leading, spacing: 4) {
-                                if !post.label.isEmpty {
-                                    Text(post.label).font(.system(size: 10)).foregroundStyle(.white)
-                                        .padding(.horizontal, 6).padding(.vertical, 2)
-                                        .background(Theme.red).clipShape(RoundedRectangle(cornerRadius: 3))
-                                }
-                                Text(post.title).font(.system(size: 13, weight: .medium))
-                                    .foregroundStyle(.white).lineLimit(2)
-                            }
-                            .padding(12)
-                            .padding(.bottom, 14)
-                        }
-                    }
-                    .buttonStyle(.plain)
-                }
-            }
-            .tabViewStyle(.page(indexDisplayMode: .automatic))
-            .aspectRatio(16.0 / 9.0, contentMode: .fit)
-            .frame(maxWidth: 500)
-            .clipShape(RoundedRectangle(cornerRadius: 16))
-            .frame(maxWidth: .infinity)
-            .padding(.horizontal, 14).padding(.top, 10)
-        }
     }
 
     @ViewBuilder private func followedFeed(columns: [GridItem]) -> some View {
@@ -386,5 +346,62 @@ struct HomeView: View {
         guard !Task.isCancelled else { return }
         followedPosts = pool.unique(by: \.tid)
         followedLoaded = true
+    }
+}
+
+private struct HomeBanner: View {
+    let posts: [Post]
+
+    var body: some View {
+        if !posts.isEmpty {
+            Color.clear
+                .aspectRatio(16.0 / 9.0, contentMode: .fit)
+                .frame(maxWidth: 500)
+                .overlay {
+                    TabView {
+                        ForEach(posts, id: \.tid) { post in
+                            TabRouteLink(value: PostRoute(tid: post.tid)) {
+                                page(post)
+                            }
+                        }
+                    }
+                    .tabViewStyle(.page(indexDisplayMode: .automatic))
+                }
+                .clipShape(.rect(cornerRadius: 16))
+                .frame(maxWidth: .infinity)
+                .padding(.horizontal, 14)
+                .padding(.top, 10)
+        }
+    }
+
+    private func page(_ post: Post) -> some View {
+        Theme.placeholder
+            .overlay {
+                AsyncImage(url: URL(string: post.images.first ?? "")) { phase in
+                    if let image = phase.image { image.resizable().scaledToFill() }
+                }
+            }
+            .overlay {
+                LinearGradient(colors: [.clear, .black.opacity(0.75)], startPoint: .center, endPoint: .bottom)
+            }
+            .overlay(alignment: .bottomLeading) {
+                VStack(alignment: .leading, spacing: 4) {
+                    if !post.label.isEmpty {
+                        Text(post.label)
+                            .font(.system(size: 10))
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .background(Theme.red, in: .rect(cornerRadius: 3))
+                    }
+                    Text(post.title)
+                        .font(.system(size: 13, weight: .medium))
+                        .lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .foregroundStyle(.white)
+                .padding(.horizontal, 12)
+                .padding(.bottom, 28)
+            }
+            .clipped()
     }
 }
