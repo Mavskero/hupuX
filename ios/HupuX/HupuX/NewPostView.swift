@@ -18,6 +18,7 @@ struct NewPostView: View {
     @State private var title = ""
     @State private var content = ""
     @State private var imageUrls: [String] = []
+    @State private var uploadingImages = false
 
     // 视频
     @State private var videoItem: PhotosPickerItem?
@@ -32,54 +33,59 @@ struct NewPostView: View {
     @State private var errorText: String?
 
     private var hasVideo: Bool { videoUrl != nil }
+    private var hasDraft: Bool {
+        !title.isEmpty || !content.isEmpty || !imageUrls.isEmpty || hasVideo || videoItem != nil
+    }
+    private var isBusy: Bool { posting || uploadingVideo || uploadingImages }
 
     var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(spacing: 12) {
-                    TextField("标题", text: $title)
-                        .font(.system(size: 17, weight: .semibold))
-                        .padding(12).background(Theme.cardBg).clipShape(RoundedRectangle(cornerRadius: 10))
+        UnifiedBackSheet(hasDraft: hasDraft, isBusy: isBusy) { close in
+            NavigationStack {
+                ScrollView {
+                    VStack(spacing: 12) {
+                        TextField("标题", text: $title)
+                            .font(.system(size: 17, weight: .semibold))
+                            .padding(12).background(Theme.cardBg).clipShape(RoundedRectangle(cornerRadius: 10))
 
-                    TextEditor(text: $content)
-                        .font(.system(size: 15))
-                        .frame(minHeight: 160)
-                        .padding(8).background(Theme.cardBg).clipShape(RoundedRectangle(cornerRadius: 10))
-                        .overlay(alignment: .topLeading) {
-                            if content.isEmpty {
-                                Text("正文…").foregroundStyle(Theme.textTertiary)
-                                    .font(.system(size: 15)).padding(.horizontal, 13).padding(.vertical, 16)
-                                    .allowsHitTesting(false)
+                        TextEditor(text: $content)
+                            .font(.system(size: 15))
+                            .frame(minHeight: 160)
+                            .padding(8).background(Theme.cardBg).clipShape(RoundedRectangle(cornerRadius: 10))
+                            .overlay(alignment: .topLeading) {
+                                if content.isEmpty {
+                                    Text("正文…").foregroundStyle(Theme.textTertiary)
+                                        .font(.system(size: 15)).padding(.horizontal, 13).padding(.vertical, 16)
+                                        .allowsHitTesting(false)
+                                }
                             }
+
+                        // 图片（无视频时可用）
+                        if !hasVideo {
+                            ImageAttachBar(urls: $imageUrls, uploading: $uploadingImages, module: "editor-oss", path: "/editor")
+                                .padding(.horizontal, 2)
                         }
 
-                    // 图片（无视频时可用）
-                    if !hasVideo {
-                        ImageAttachBar(urls: $imageUrls, module: "editor-oss", path: "/editor")
-                            .padding(.horizontal, 2)
-                    }
+                        // 视频（无图片时可用）
+                        if imageUrls.isEmpty {
+                            videoSection
+                        }
 
-                    // 视频（无图片时可用）
-                    if imageUrls.isEmpty {
-                        videoSection
+                        if let errorText {
+                            Text(errorText).font(.system(size: 12)).foregroundStyle(Theme.red)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
                     }
-
-                    if let errorText {
-                        Text(errorText).font(.system(size: 12)).foregroundStyle(Theme.red)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                    }
+                    .padding(14)
                 }
-                .padding(14)
-            }
-            .background(Theme.appBg)
-            .navigationTitle("发帖")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("发布") { Task { await post() } }
-                        .disabled(posting || uploadingVideo
-                                  || title.trimmingCharacters(in: .whitespaces).isEmpty)
+                .background(Theme.appBg)
+                .navigationTitle("发帖")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) { Button("取消", action: close).disabled(isBusy) }
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("发布") { Task { await post() } }
+                            .disabled(isBusy || title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    }
                 }
             }
         }

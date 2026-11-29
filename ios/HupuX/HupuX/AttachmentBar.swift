@@ -11,11 +11,11 @@ import PhotosUI
 
 struct ImageAttachBar: View {
     @Binding var urls: [String]
+    @Binding var uploading: Bool
     var module: String
     var path: String
 
     @State private var picker: [PhotosPickerItem] = []
-    @State private var uploading = false
     @State private var errorText: String?
 
     var body: some View {
@@ -52,6 +52,7 @@ struct ImageAttachBar: View {
                         .font(.system(size: 14))
                         .foregroundStyle(Theme.red)
                 }
+                .disabled(uploading)
                 if uploading {
                     ProgressView().controlSize(.small)
                     Text("上传中…").font(.system(size: 12)).foregroundStyle(Theme.textTertiary)
@@ -62,15 +63,20 @@ struct ImageAttachBar: View {
                 Spacer()
             }
         }
-        .onChange(of: picker) { items in
-            guard !items.isEmpty else { return }
+        .onChange(of: picker) {
+            guard !picker.isEmpty, !uploading else { return }
+            let items = picker
+            uploading = true
             Task { await upload(items) }
         }
     }
 
     private func upload(_ items: [PhotosPickerItem]) async {
-        uploading = true
         errorText = nil
+        defer {
+            picker = []
+            uploading = false
+        }
         for item in items {
             do {
                 if let data = try await item.loadTransferable(type: Data.self) {
@@ -81,7 +87,5 @@ struct ImageAttachBar: View {
                 errorText = "有图片上传失败"
             }
         }
-        picker = []
-        uploading = false
     }
 }

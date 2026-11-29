@@ -33,7 +33,6 @@ struct ScoreView: View {
                 content(columns: layout.feedColumns)
             }
             .background(Theme.appBg)
-            .hupuStatusBar(lightContent: layout == .portrait || ThemeSettings.shared.amoled)
         } sidebar: { expanded in
             ForEach(MatchTag.entries, id: \.self) { section in
                 SidebarRow(title: section.label, icon: "sportscourt", expanded: expanded, selected: section == tag) {
@@ -657,39 +656,40 @@ private struct RatingSheet: View {
     let onPick: (Int) -> Void
     let onCancelScore: () -> Void
 
-    @Environment(\.dismiss) private var dismiss
     @State private var picked = 0
 
     var body: some View {
-        VStack(spacing: 14) {
-            Text("给 TA 打分").font(.system(size: 17, weight: .bold)).foregroundStyle(Theme.textPrimary)
-            Text(myScore > 0 ? "当前 \(myScore) 分，可修改或取消" : "五星制，每星 2 分")
-                .font(.system(size: 13)).foregroundStyle(Theme.textSecondary)
-            HStack(spacing: 10) {
-                ForEach(1...5, id: \.self) { i in
-                    Image(systemName: i <= picked ? "star.fill" : "star")
-                        .font(.system(size: 32))
-                        .foregroundStyle(i <= picked ? Theme.hot : Theme.textTertiary)
-                        .onTapGesture { picked = i }
+        UnifiedBackSheet(hasDraft: picked != myScore / 2, isBusy: submitting) { close in
+            VStack(spacing: 14) {
+                Text("给 TA 打分").font(.system(size: 17, weight: .bold)).foregroundStyle(Theme.textPrimary)
+                Text(myScore > 0 ? "当前 \(myScore) 分，可修改或取消" : "五星制，每星 2 分")
+                    .font(.system(size: 13)).foregroundStyle(Theme.textSecondary)
+                HStack(spacing: 10) {
+                    ForEach(1...5, id: \.self) { i in
+                        Image(systemName: i <= picked ? "star.fill" : "star")
+                            .font(.system(size: 32))
+                            .foregroundStyle(i <= picked ? Theme.hot : Theme.textTertiary)
+                            .onTapGesture { picked = i }
+                    }
                 }
-            }
-            Text(picked > 0 ? "\(picked * 2) 分" : " ")
-                .font(.system(size: 14, weight: .bold)).foregroundStyle(Theme.hot)
-            HStack(spacing: 24) {
-                if myScore > 0 {
-                    Button("取消评分", action: onCancelScore).foregroundStyle(Theme.textSecondary)
+                Text(picked > 0 ? "\(picked * 2) 分" : " ")
+                    .font(.system(size: 14, weight: .bold)).foregroundStyle(Theme.hot)
+                HStack(spacing: 24) {
+                    if myScore > 0 {
+                        Button("取消评分", action: onCancelScore).foregroundStyle(Theme.textSecondary)
+                    }
+                    Button("关闭", action: close).foregroundStyle(Theme.textSecondary)
+                    Button("确定") { onPick(picked) }
+                        .fontWeight(.bold).foregroundStyle(picked > 0 ? Theme.red : Theme.textTertiary)
+                        .disabled(picked == 0)
                 }
-                Button("关闭") { dismiss() }.foregroundStyle(Theme.textSecondary)
-                Button("确定") { onPick(picked) }
-                    .fontWeight(.bold).foregroundStyle(picked > 0 ? Theme.red : Theme.textTertiary)
-                    .disabled(picked == 0)
+                .font(.system(size: 15))
+                .disabled(submitting)
             }
-            .font(.system(size: 15))
-            .disabled(submitting)
+            .padding(24)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(Theme.cardBg)
         }
-        .padding(24)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Theme.cardBg)
         .onAppear { picked = myScore / 2 }
     }
 }

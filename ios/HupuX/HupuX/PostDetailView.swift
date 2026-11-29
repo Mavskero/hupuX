@@ -310,8 +310,8 @@ struct PostDetailView: View {
         } catch {}
     }
 
-    private func submitReply(_ content: String) async {
-        guard canInteract else { return }
+    private func submitReply(_ content: String) async -> Bool {
+        guard canInteract else { return false }
         let quoteId = replyTarget?.pid ?? "0"
         do {
             try await Deps.shared.desktopScraper.createReply(
@@ -319,7 +319,10 @@ struct PostDetailView: View {
                 quoteId: quoteId, content: content
             )
             await reloadComments()
-        } catch {}
+            return true
+        } catch {
+            return false
+        }
     }
 
     private func toggleCollect() async {
@@ -350,57 +353,67 @@ struct PostDetailView: View {
 struct ReplySheet: View {
     let target: Comment?
     let signature: String
-    let onSend: (String) async -> Void
+    let onSend: (String) async -> Bool
 
     @Environment(\.dismiss) private var dismiss
     @State private var text = ""
     @State private var imageUrls: [String] = []
     @State private var sending = false
+    @State private var uploadingImages = false
+    @State private var sendFailed = false
 
     var body: some View {
-        NavigationStack {
-            VStack(spacing: 0) {
-                if let target {
-                    HStack {
-                        Text("回复 @\(target.username)")
-                            .font(.system(size: 12)).foregroundStyle(Theme.textSecondary)
-                        Spacer()
+        UnifiedBackSheet(hasDraft: !text.isEmpty || !imageUrls.isEmpty, isBusy: sending || uploadingImages) { close in
+            NavigationStack {
+                VStack(spacing: 0) {
+                    if let target {
+                        HStack {
+                            Text("回复 @\(target.username)")
+                                .font(.system(size: 12)).foregroundStyle(Theme.textSecondary)
+                            Spacer()
+                        }
+                        .padding(.horizontal, 16).padding(.top, 10)
                     }
-                    .padding(.horizontal, 16).padding(.top, 10)
+                    TextEditor(text: $text)
+                        .font(.system(size: 15))
+                        .frame(minHeight: 120, maxHeight: 200)
+                        .padding(10)
+                        .overlay(alignment: .topLeading) {
+                            if text.isEmpty {
+                                Text("说点什么…").foregroundStyle(Theme.textTertiary)
+                                    .font(.system(size: 15)).padding(.horizontal, 15).padding(.vertical, 18)
+                                    .allowsHitTesting(false)
+                            }
+                        }
+                    ImageAttachBar(urls: $imageUrls, uploading: $uploadingImages, module: "reply-oss", path: "/reply")
+                        .padding(.horizontal, 12)
+                    if sendFailed {
+                        Text("发送失败，草稿已保留")
+                            .font(.footnote)
+                            .foregroundStyle(Theme.red)
+                            .padding(.top, 8)
+                    }
+                    Spacer()
                 }
-                TextEditor(text: $text)
-                    .font(.system(size: 15))
-                    .frame(minHeight: 120, maxHeight: 200)
-                    .padding(10)
-                    .overlay(alignment: .topLeading) {
-                        if text.isEmpty {
-                            Text("说点什么…").foregroundStyle(Theme.textTertiary)
-                                .font(.system(size: 15)).padding(.horizontal, 15).padding(.vertical, 18)
-                                .allowsHitTesting(false)
+                .background(Theme.appBg)
+                .navigationTitle("回复")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) { Button("取消", action: close).disabled(sending || uploadingImages) }
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("发送") {
+                            let imgHtml = imageUrls.map { "<img src=\"\($0)\" />" }.joined()
+                            var content = text + imgHtml
+                            if !signature.isEmpty { content += "\n" + signature }
+                            sending = true
+                            Task {
+                                let sent = await onSend(content)
+                                sending = false
+                                if sent { dismiss() } else { sendFailed = true }
+                            }
                         }
+                        .disabled((text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && imageUrls.isEmpty) || sending || uploadingImages)
                     }
-                ImageAttachBar(urls: $imageUrls, module: "reply-oss", path: "/reply")
-                    .padding(.horizontal, 12)
-                Spacer()
-            }
-            .background(Theme.appBg)
-            .navigationTitle("回复")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("发送") {
-                        let imgHtml = imageUrls.map { "<img src=\"\($0)\" />" }.joined()
-                        var content = text + imgHtml
-                        if !signature.isEmpty { content += "\n" + signature }
-                        sending = true
-                        Task {
-                            await onSend(content)
-                            sending = false
-                            dismiss()
-                        }
-                    }
-                    .disabled((text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && imageUrls.isEmpty) || sending)
                 }
             }
         }

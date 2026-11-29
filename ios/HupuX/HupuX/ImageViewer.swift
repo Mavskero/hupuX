@@ -25,6 +25,7 @@ struct ImageViewer: View {
     let url: String
 
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var data: Data?
     @State private var image: UIImage?
     @State private var failed = false
@@ -33,26 +34,42 @@ struct ImageViewer: View {
     @State private var baseScale: CGFloat = 1
     @State private var offset: CGSize = .zero
     @State private var baseOffset: CGSize = .zero
+    @GestureState(resetTransaction: Transaction(animation: .easeOut(duration: 0.2)))
+    private var dismissOffset: CGFloat = 0
 
     @State private var saving = false
     @State private var toast: String?
 
     var body: some View {
-        ZStack {
-            Color.black.ignoresSafeArea()
+        GeometryReader { proxy in
+            ZStack {
+                Color.black
+                    .opacity(max(0, 1 - dismissOffset / max(1, proxy.size.width)))
+                    .ignoresSafeArea()
+                viewerContent
+                    .offset(x: dismissOffset)
+            }
+            .contentShape(.rect)
+            .gesture(zoomGesture.simultaneously(with: panGesture(width: proxy.size.width)))
+        }
+        .presentationBackground(.clear)
+        .statusBarHidden()
+        .task { await load() }
+    }
 
+    private var viewerContent: some View {
+        ZStack {
             if let image {
                 AnimatedImageView(image: image)
                     .scaleEffect(scale)
                     .offset(offset)
-                    .gesture(zoomGesture.simultaneously(with: panGesture))
                     .onTapGesture(count: 2) { toggleZoom() }
-                    .onTapGesture { if scale <= 1.05 { dismiss() } }
+                    .onTapGesture { if scale <= 1.05 { close() } }
                     .onLongPressGesture { Task { await save() } }
                     .ignoresSafeArea()
             } else if failed {
                 Text("图片加载失败").foregroundStyle(.white.opacity(0.7))
-                    .onTapGesture { dismiss() }
+                    .onTapGesture { close() }
             } else {
                 ProgressView().tint(.white)
             }
@@ -60,12 +77,14 @@ struct ImageViewer: View {
             VStack {
                 HStack {
                     Spacer()
-                    circleButton("xmark") { dismiss() }
+                    circleButton("xmark", action: close)
+                        .accessibilityLabel("关闭图片")
                 }
                 Spacer()
                 HStack {
                     circleButton("arrow.down.to.line", busy: saving) { Task { await save() } }
                         .disabled(data == nil || saving)
+                        .accessibilityLabel("保存图片")
                     Spacer()
                 }
             }
@@ -80,8 +99,6 @@ struct ImageViewer: View {
                     .transition(.opacity)
             }
         }
-        .statusBarHidden()
-        .task { await load() }
     }
 
     // MARK: 手势
@@ -95,15 +112,33 @@ struct ImageViewer: View {
             }
     }
 
-    private var panGesture: some Gesture {
-        DragGesture()
-            .onChanged { v in
-                guard scale > 1 else { return }
-                offset = CGSize(width: baseOffset.width + v.translation.width,
-                                height: baseOffset.height + v.translation.height)
+    private func panGesture(width: CGFloat) -> some Gesture {
+        DragGesture(minimumDistance: 12, coordinateSpace: .global)
+            .updating($dismissOffset) { value, state, transaction in
+                let translation = value.translation
+                guard scale <= 1.05, BackSwipe.isRightward(translation.width, translation.height) else { return }
+                transaction.animation = nil
+                if !reduceMotion { state = max(0, translation.width) }
             }
-            .onEnded { _ in baseOffset = offset }
+            .onChanged { value in
+                guard scale > 1.05 else { return }
+                offset = CGSize(width: baseOffset.width + value.translation.width,
+                                height: baseOffset.height + value.translation.height)
+            }
+            .onEnded { value in
+                if scale > 1.05 {
+                    baseOffset = offset
+                    return
+                }
+                let translation = value.translation
+                if BackSwipe.isRightward(translation.width, translation.height),
+                   BackSwipe.shouldFinish(distance: translation.width, speed: value.velocity.width, width: width) {
+                    close()
+                }
+            }
     }
+
+    private func close() { dismiss() }
 
     private func toggleZoom() {
         withAnimation(.easeOut(duration: 0.2)) {

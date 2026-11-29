@@ -16,6 +16,7 @@ struct ProfileView: View {
     @State private var loading = false
     @State private var errorText: String?
     @State private var showLogin = false
+    @State private var loginHasDraft = false
     @State private var scrollPosition: String?
 
     var body: some View {
@@ -37,7 +38,6 @@ struct ProfileView: View {
                 }
             }
             .background(Theme.appBg)
-            .hupuStatusBar(lightContent: ThemeSettings.shared.amoled || (layout == .portrait && profile != nil))
         } sidebar: { expanded in
             if let profile, session.isLoggedIn {
                 sidebarProfile(profile, expanded: expanded)
@@ -63,16 +63,20 @@ struct ProfileView: View {
                 }
             }
         }
-        .sheet(isPresented: $showLogin) {
-            NavigationStack {
-                LoginWebView { cookie in
-                    session.setCookie(cookie)
-                    showLogin = false
+        .sheet(isPresented: $showLogin, onDismiss: { loginHasDraft = false }) {
+            UnifiedBackSheet(hasDraft: loginHasDraft) { close in
+                NavigationStack {
+                    LoginWebView(hasDraft: $loginHasDraft) { cookie in
+                        session.setCookie(cookie)
+                        showLogin = false
+                    }
+                    .ignoresSafeArea(edges: .bottom)
+                    .navigationTitle("登录虎扑")
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) { Button("取消", action: close) }
+                    }
                 }
-                .ignoresSafeArea(edges: .bottom)
-                .navigationTitle("登录虎扑")
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbar { ToolbarItem(placement: .cancellationAction) { Button("取消") { showLogin = false } } }
             }
         }
         .task { if session.isLoggedIn && profile == nil { await load() } }

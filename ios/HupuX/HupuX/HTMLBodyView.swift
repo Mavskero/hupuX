@@ -101,7 +101,7 @@ struct HTMLBodyView: UIViewRepresentable {
 }
 
 /// WKUserContentController 会强引用 handler，经弱引用转一道避免 WebView ↔ Coordinator 循环引用
-private final class WeakMessageHandler: NSObject, WKScriptMessageHandler {
+final class WeakMessageHandler: NSObject, WKScriptMessageHandler {
     weak var target: WKScriptMessageHandler?
     init(_ target: WKScriptMessageHandler) { self.target = target }
     func userContentController(_ ucc: WKUserContentController, didReceive message: WKScriptMessage) {
