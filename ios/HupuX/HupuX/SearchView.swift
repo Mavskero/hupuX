@@ -9,13 +9,14 @@ import SwiftUI
 import Shared
 
 struct SearchView: View {
+    @Environment(AppRouter.self) private var router
     @State private var query = ""
     @State private var results: [Post] = []
     @State private var loading = false
     @State private var searched = false
 
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: router.path(for: .search)) {
             VStack(spacing: 0) {
                 header
                 content

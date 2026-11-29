@@ -10,6 +10,7 @@ import SwiftUI
 
 struct RootView: View {
     @StateObject private var theme = ThemeSettings.shared
+    @State private var router = AppRouter()
 
     init() {
         Self.applyTabBarAppearance()
@@ -35,23 +36,30 @@ struct RootView: View {
     }
 
     var body: some View {
-        TabView {
+        @Bindable var router = router
+        TabView(selection: $router.selectedTab) {
             HomeView()
                 .tabItem { Label("首页", systemImage: "house.fill") }
+                .tag(AppTab.home)
             ZoneListView()
                 .tabItem { Label("发现", systemImage: "square.grid.2x2.fill") }
+                .tag(AppTab.discover)
             ScoreView()
                 .tabItem { Label("评分", systemImage: "star.fill") }
+                .tag(AppTab.score)
             SearchView()
                 .tabItem { Label("搜索", systemImage: "magnifyingglass") }
+                .tag(AppTab.search)
             ProfileView()
                 .tabItem { Label("我的", systemImage: "person.fill") }
+                .tag(AppTab.profile)
         }
         // 导航栏按钮/返回箭头用红色（之前误用 .white 导致浅色栏上看不见）。
         // 底部 TabBar 的白色图标由上面的 UITabBarAppearance 显式控制，不受此影响。
         .tint(Theme.red)
         // 切换 AMOLED 时：整树重建 + 刷新 TabBar 外观 + 系统组件跟随深浅色
         .id(theme.amoled)
+        .environment(router)
         .preferredColorScheme(theme.amoled ? .dark : .light)
         .onChange(of: theme.amoled) { Self.applyTabBarAppearance() }
     }

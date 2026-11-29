@@ -9,6 +9,7 @@ import SwiftUI
 import Shared
 
 struct HomeView: View {
+    @Environment(AppRouter.self) private var router
     @State private var posts: [Post] = []
     @State private var loading = false
     @State private var errorText: String?
@@ -21,7 +22,6 @@ struct HomeView: View {
     @State private var followedLoaded = false
 
     @State private var selectedTab = 0   // 0 推荐, 1 热榜, 2 关注
-    @State private var showSettings = false
 
     @State private var homeMatches: [HomeMatch] = []
     @State private var lastMatchFetch: Date?
@@ -31,7 +31,7 @@ struct HomeView: View {
     private var bannerPosts: [Post] { Array(posts.filter { !$0.images.isEmpty }.prefix(5)) }
 
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: router.path(for: .home)) {
             VStack(spacing: 0) {
                 header
                 content
@@ -44,7 +44,6 @@ struct HomeView: View {
             // 比分会变，回到前台时刷新
             .onChange(of: scenePhase) { if scenePhase == .active { Task { await refreshHomeMatches() } } }
         }
-        .sheet(isPresented: $showSettings) { SettingsView() }
     }
 
     // MARK: 顶栏
@@ -61,8 +60,9 @@ struct HomeView: View {
                         .font(.system(size: 20))
                         .foregroundStyle(.white)
                 }
-                Button { showSettings = true } label: {
+                NavigationLink(value: SettingsRoute()) {
                     Image(systemName: "gearshape")
+                        .accessibilityLabel("设置")
                         .font(.system(size: 20))
                         .foregroundStyle(.white)
                 }

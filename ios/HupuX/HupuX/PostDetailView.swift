@@ -10,6 +10,7 @@ import SwiftUI
 import Shared
 
 struct PostDetailView: View {
+    @Environment(AppRouter.self) private var router
     let tid: String
 
     @State private var detail: PostDetail?            // 移动版：标题/正文/作者
@@ -26,7 +27,6 @@ struct PostDetailView: View {
     @State private var showReply = false
     @State private var replyTarget: Comment?          // nil = 回复主帖
     @State private var sortMode = 0                   // 0 正序, 1 倒序, 2 最热
-    @State private var subReply: SubReplyContext?     // 楼中楼
     @State private var commentPage = 1
     @State private var hasMoreComments = false
     @State private var loadingMoreComments = false
@@ -57,7 +57,7 @@ struct PostDetailView: View {
                                 isLiked: likedPids.contains(c.pid),
                                 onLike: canInteract ? { Task { await toggleLike(c) } } : nil,
                                 onReply: canInteract && c.desktopPage > 0 ? { replyTarget = c; showReply = true } : nil,
-                                onSubReplies: c.replyCount > 0 ? { subReply = SubReplyContext(comment: c) } : nil
+                                onSubReplies: c.replyCount > 0 ? { openSubReplies(c) } : nil
                             )
                             .padding(.horizontal, 14)
                             .onAppear {
@@ -107,11 +107,12 @@ struct PostDetailView: View {
                 await submitReply(content)
             }
         }
-        .sheet(item: $subReply) { ctx in
-            SubRepliesSheet(tid: tid, parent: ctx.comment, useDesktop: canInteract)
-        }
         .fullScreenCover(item: $viewerImage) { ImageViewer(url: $0.url) }
         .task { await load() }
+    }
+
+    private func openSubReplies(_ comment: Comment) {
+        router.push(SubRepliesRoute(tid: tid, comment: comment, useDesktop: canInteract))
     }
 
     private var navTitle: String {
@@ -517,68 +518,64 @@ struct CommentCardView: View {
 
 // MARK: - 楼中楼（子回复）
 
-struct SubReplyContext: Identifiable {
-    let id = UUID()
-    let comment: Comment
-}
+struct SubRepliesView: View {
+    let route: SubRepliesRoute
 
-struct SubRepliesSheet: View {
-    let tid: String
-    let parent: Comment
-    let useDesktop: Bool
-
-    @Environment(\.dismiss) private var dismiss
+    @Environment(AppRouter.self) private var router
     @State private var replies: [Comment] = []
     @State private var loading = true
-    @State private var deeper: SubReplyContext?   // 再往里一层
+
+    private var parent: Comment { route.comment }
 
     var body: some View {
-        NavigationStack {
-            ScrollView {
-                LazyVStack(spacing: 10) {
-                    CommentCardView(comment: parent)
-                        .padding(.horizontal, 14).padding(.top, 10)
-                    HStack {
-                        Text("全部回复 \(parent.replyCount)")
-                            .font(.system(size: 13, weight: .bold)).foregroundStyle(Theme.textPrimary)
-                        Spacer()
-                    }
-                    .padding(.horizontal, 20)
+        ScrollView {
+            LazyVStack(spacing: 10) {
+                CommentCardView(comment: parent)
+                    .padding(.horizontal, 14).padding(.top, 10)
+                HStack {
+                    Text("全部回复 \(parent.replyCount)")
+                        .font(.system(size: 13, weight: .bold)).foregroundStyle(Theme.textPrimary)
+                    Spacer()
+                }
+                .padding(.horizontal, 20)
 
-                    if loading {
-                        ProgressView().padding()
-                    } else if replies.isEmpty {
-                        Text("暂无回复").font(.system(size: 13)).foregroundStyle(Theme.textTertiary).padding()
-                    } else {
-                        ForEach(Array(replies.enumerated()), id: \.offset) { _, c in
-                            CommentCardView(
-                                comment: c,
-                                onSubReplies: c.replyCount > 0 ? { deeper = SubReplyContext(comment: c) } : nil
-                            )
-                            .padding(.horizontal, 14)
-                        }
+                if loading {
+                    ProgressView().padding()
+                } else if replies.isEmpty {
+                    Text("暂无回复").font(.system(size: 13)).foregroundStyle(Theme.textTertiary).padding()
+                } else {
+                    ForEach(replies, id: \.pid) { c in
+                        CommentCardView(
+                            comment: c,
+                            onSubReplies: c.replyCount > 0 ? { openSubReplies(c) } : nil
+                        )
+                        .padding(.horizontal, 14)
                     }
                 }
-                .padding(.bottom, 20)
             }
-            .background(Theme.appBg)
-            .navigationTitle("回复详情")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("完成") { dismiss() } } }
-            .hupuDestinations()
-            .sheet(item: $deeper) { ctx in
-                SubRepliesSheet(tid: tid, parent: ctx.comment, useDesktop: useDesktop)
-            }
-            .task { await load() }
+            .padding(.bottom, 20)
         }
+        .background(Theme.appBg)
+        .navigationTitle("回复详情")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar(.hidden, for: .tabBar)
+        .task { await load() }
+    }
+
+    private func openSubReplies(_ comment: Comment) {
+        router.push(SubRepliesRoute(tid: route.tid, comment: comment, useDesktop: route.useDesktop))
     }
 
     private func load() async {
         do {
-            if useDesktop {
-                replies = try await Deps.shared.desktopScraper.fetchDesktopSubReplies(tid: tid, parentPid: parent.pid)
+            if route.useDesktop {
+                replies = try await Deps.shared.desktopScraper.fetchDesktopSubReplies(
+                    tid: route.tid, parentPid: route.parentPid
+                )
             } else {
-                replies = try await Deps.shared.hupuScraper.fetchSubReplies(tid: tid, parentPid: parent.pid)
+                replies = try await Deps.shared.hupuScraper.fetchSubReplies(
+                    tid: route.tid, parentPid: route.parentPid
+                )
             }
         } catch {}
         loading = false

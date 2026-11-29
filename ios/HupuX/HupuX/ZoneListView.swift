@@ -9,12 +9,13 @@ import SwiftUI
 import Shared
 
 struct ZoneListView: View {
+    @Environment(AppRouter.self) private var router
     @State private var categories: [ZoneCategory] = []
     @State private var loading = true
     @State private var errorText: String?
 
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: router.path(for: .discover)) {
             VStack(spacing: 0) {
                 RedTitleBar("发现专区")
                 content

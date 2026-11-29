@@ -17,6 +17,7 @@ enum ScoreRoute: Hashable {
 // MARK: - 赛程
 
 struct ScoreView: View {
+    @Environment(AppRouter.self) private var router
     @State private var tag: MatchTag = .nba
     @State private var cache: [MatchTag: MatchSchedule] = [:]   // 切 tab 不重复联网
     @State private var loading = false
@@ -25,7 +26,7 @@ struct ScoreView: View {
     private var schedule: MatchSchedule? { cache[tag] }
 
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: router.path(for: .score)) {
             VStack(spacing: 0) {
                 RedTitleBar("评分")
                 tagBar

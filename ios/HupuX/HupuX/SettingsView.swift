@@ -9,7 +9,6 @@ import SwiftUI
 import Shared
 
 struct SettingsView: View {
-    @Environment(\.dismiss) private var dismiss
     @ObservedObject private var session = Session.shared
 
     // 预填当前已存 cookie（登录后回来能看到），对齐安卓
@@ -25,24 +24,20 @@ struct SettingsView: View {
     @State private var releaseUrl = "https://github.com/bidabrain/hupuX/releases/latest"
 
     var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(spacing: 12) {
-                    statusCard
-                    cookieCard
-                    signatureCard
-                    supportCard
-                    aboutCard
-                }
-                .padding(14)
+        ScrollView {
+            VStack(spacing: 12) {
+                statusCard
+                cookieCard
+                signatureCard
+                supportCard
+                aboutCard
             }
-            .background(Theme.appBg)
-            .navigationTitle("设置")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) { Button("完成") { dismiss() } }
-            }
+            .padding(14)
         }
+        .background(Theme.appBg)
+        .navigationTitle("设置")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar(.hidden, for: .tabBar)
     }
 
     private var statusCard: some View {

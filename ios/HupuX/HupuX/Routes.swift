@@ -12,6 +12,31 @@ struct PostRoute: Hashable { let tid: String }
 struct ZoneRoute: Hashable { let topicId: Int32; let name: String }
 struct TopicRoute: Hashable { let tagId: Int64; let name: String }
 
+struct SettingsRoute: Hashable {}
+
+struct SubRepliesRoute: Hashable {
+    let tid: String
+    let parentPid: String
+    let comment: Comment
+    let useDesktop: Bool
+
+    init(tid: String, comment: Comment, useDesktop: Bool) {
+        self.tid = tid
+        self.parentPid = comment.pid
+        self.comment = comment
+        self.useDesktop = useDesktop
+    }
+
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.tid == rhs.tid && lhs.parentPid == rhs.parentPid
+    }
+
+    func hash(into hasher: inout Hasher) {
+        hasher.combine(tid)
+        hasher.combine(parentPid)
+    }
+}
+
 enum ProfileRoute: Hashable {
     case threads(uid: String)     // 发帖记录
     case replies(uid: String)     // 回复记录
@@ -28,6 +53,8 @@ extension View {
             .navigationDestination(for: PostRoute.self) { PostDetailView(tid: $0.tid) }
             .navigationDestination(for: ZoneRoute.self) { ZoneDetailView(topicId: $0.topicId, name: $0.name) }
             .navigationDestination(for: TopicRoute.self) { TopicDetailView(tagId: $0.tagId, name: $0.name) }
+            .navigationDestination(for: SettingsRoute.self) { _ in SettingsView() }
+            .navigationDestination(for: SubRepliesRoute.self) { SubRepliesView(route: $0) }
             .navigationDestination(for: ProfileRoute.self) { route in
                 switch route {
                 case .threads(let uid):    UserThreadListView(uid: uid)

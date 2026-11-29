@@ -10,6 +10,7 @@ import SwiftUI
 import Shared
 
 struct ProfileView: View {
+    @Environment(AppRouter.self) private var router
     @ObservedObject private var session = Session.shared
     @State private var profile: UserProfile?
     @State private var loading = false
@@ -17,7 +18,7 @@ struct ProfileView: View {
     @State private var showLogin = false
 
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: router.path(for: .profile)) {
             Group {
                 if !session.isLoggedIn {
                     notLoggedIn
@@ -51,8 +52,8 @@ struct ProfileView: View {
             }
         }
         .task { if session.isLoggedIn && profile == nil { await load() } }
-        .onChange(of: session.isLoggedIn) { newValue in
-            if newValue { Task { await load() } } else { profile = nil }
+        .onChange(of: session.isLoggedIn) {
+            if session.isLoggedIn { Task { await load() } } else { profile = nil }
         }
     }
 
