@@ -9,25 +9,42 @@ import SwiftUI
 import Shared
 
 struct ZoneListView: View {
-    @Environment(AppRouter.self) private var router
     @State private var categories: [ZoneCategory] = []
     @State private var loading = true
     @State private var errorText: String?
+    @State private var selectedCategory: Int32?
+    @State private var visibleCategory: Int32?
 
     var body: some View {
-        NavigationStack(path: router.path(for: .discover)) {
+        AdaptiveTab(tab: .discover, prompt: "选择一个专区", symbol: "square.grid.2x2") { layout in
             VStack(spacing: 0) {
-                RedTitleBar("发现专区")
-                content
+                RedTitleBar("发现专区", fillsHorizontalSafeArea: layout != .split)
+                content(category: layout == .compact ? nil : selectedCategory)
             }
             .background(Theme.appBg)
-            .toolbar(.hidden, for: .navigationBar)
-            .hupuDestinations()
-            .task { if categories.isEmpty { await load() } }
+            .hupuStatusBar(lightContent: layout == .portrait || ThemeSettings.shared.amoled)
+        } sidebar: { expanded in
+            SidebarRow(title: "全部专区", icon: "square.grid.2x2", expanded: expanded, selected: selectedCategory == nil) {
+                selectCategory(nil)
+            }
+            ForEach(categories, id: \.categoryId) { category in
+                SidebarRow(title: category.categoryId == 0 ? "热门专区" : category.name,
+                           icon: category.categoryId == 0 ? "flame" : "folder",
+                           expanded: expanded, selected: category.categoryId == selectedCategory,
+                           count: category.zones.count) {
+                    selectCategory(category.categoryId)
+                }
+            }
         }
+        .task { if categories.isEmpty { await load() } }
     }
 
-    @ViewBuilder private var content: some View {
+    private func selectCategory(_ category: Int32?) {
+        selectedCategory = category
+        visibleCategory = category ?? categories.first?.categoryId
+    }
+
+    @ViewBuilder private func content(category: Int32?) -> some View {
         if loading {
             ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
         } else if let errorText {
@@ -40,28 +57,26 @@ struct ZoneListView: View {
         } else {
             ScrollView {
                 LazyVStack(spacing: 10) {
-                    if let hot = categories.first(where: { $0.categoryId == 0 }) {
-                        sectionCard(title: "热门专区") {
-                            HStack(alignment: .top, spacing: 0) {
-                                ForEach(Array(hot.zones.prefix(6).enumerated()), id: \.offset) { _, z in
-                                    hotIcon(z).frame(maxWidth: .infinity)
+                    ForEach(categories.filter { category == nil || $0.categoryId == category }, id: \.categoryId) { item in
+                        sectionCard(title: item.categoryId == 0 ? "热门专区" : item.name) {
+                            if item.categoryId == 0 {
+                                LazyVGrid(columns: [GridItem(.adaptive(minimum: 50), spacing: 4)], spacing: 8) {
+                                    ForEach(item.zones.prefix(6), id: \.topicId) { hotIcon($0) }
                                 }
-                            }
-                        }
-                    }
-                    ForEach(Array(categories.filter { $0.categoryId != 0 }.enumerated()), id: \.offset) { _, cat in
-                        sectionCard(title: cat.name) {
-                            VStack(spacing: 0) {
-                                ForEach(Array(cat.zones.enumerated()), id: \.offset) { _, z in
-                                    zoneRow(z)
+                                .padding(.horizontal, 8)
+                            } else {
+                                VStack(spacing: 0) {
+                                    ForEach(item.zones, id: \.topicId) { zoneRow($0) }
                                 }
                             }
                         }
                     }
                 }
+                .scrollTargetLayout()
                 .padding(.horizontal, 14)
                 .padding(.vertical, 10)
             }
+            .scrollPosition(id: $visibleCategory)
         }
     }
 
@@ -82,7 +97,7 @@ struct ZoneListView: View {
     }
 
     private func hotIcon(_ zone: Zone) -> some View {
-        NavigationLink(value: ZoneRoute(topicId: zone.topicId, name: zone.topicName)) {
+        TabRouteLink(value: ZoneRoute(topicId: zone.topicId, name: zone.topicName)) {
             VStack(spacing: 4) {
                 logo(zone.topicLogo, size: 48)
                 Text(zone.topicName)
@@ -96,7 +111,7 @@ struct ZoneListView: View {
     }
 
     private func zoneRow(_ zone: Zone) -> some View {
-        NavigationLink(value: ZoneRoute(topicId: zone.topicId, name: zone.topicName)) {
+        TabRouteLink(value: ZoneRoute(topicId: zone.topicId, name: zone.topicName)) {
             HStack(spacing: 12) {
                 logo(zone.topicLogo, size: 46)
                 VStack(alignment: .leading, spacing: 2) {

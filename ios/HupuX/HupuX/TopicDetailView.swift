@@ -36,7 +36,7 @@ struct TopicDetailView: View {
         .background(Theme.appBg)
         .navigationTitle(name)
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar(.hidden, for: .tabBar)
+        .detailTabBarVisibility()
         .task { if posts.isEmpty { await loadInitial() } }
     }
 

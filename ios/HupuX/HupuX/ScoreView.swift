@@ -17,8 +17,8 @@ enum ScoreRoute: Hashable {
 // MARK: - 赛程
 
 struct ScoreView: View {
-    @Environment(AppRouter.self) private var router
     @State private var tag: MatchTag = .nba
+    @State private var schedulePosition: String?
     @State private var cache: [MatchTag: MatchSchedule] = [:]   // 切 tab 不重复联网
     @State private var loading = false
     @State private var errorText: String?
@@ -26,17 +26,22 @@ struct ScoreView: View {
     private var schedule: MatchSchedule? { cache[tag] }
 
     var body: some View {
-        NavigationStack(path: router.path(for: .score)) {
+        AdaptiveTab(tab: .score, prompt: "选择一场比赛", symbol: "star") { layout in
             VStack(spacing: 0) {
-                RedTitleBar("评分")
-                tagBar
-                content
+                RedTitleBar("评分", fillsHorizontalSafeArea: layout != .split)
+                if layout == .compact { tagBar }
+                content(columns: layout.feedColumns)
             }
             .background(Theme.appBg)
-            .toolbar(.hidden, for: .navigationBar)
-            .hupuDestinations()
-            .task { if schedule == nil { await load(tag) } }
+            .hupuStatusBar(lightContent: layout == .portrait || ThemeSettings.shared.amoled)
+        } sidebar: { expanded in
+            ForEach(MatchTag.entries, id: \.self) { section in
+                SidebarRow(title: section.label, icon: "sportscourt", expanded: expanded, selected: section == tag) {
+                    select(section)
+                }
+            }
         }
+        .task { if schedule == nil { await load(tag) } }
     }
 
     // 分区较多（12 个），横向滚动
@@ -62,12 +67,12 @@ struct ScoreView: View {
         .overlay(alignment: .bottom) { Divider() }
     }
 
-    @ViewBuilder private var content: some View {
+    @ViewBuilder private func content(columns: [GridItem]) -> some View {
         if let schedule {
             if schedule.days.isEmpty {
                 placeholder("暂无赛程")
             } else {
-                scheduleList(schedule)
+                scheduleList(schedule, columns: columns)
             }
         } else if loading {
             ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -80,37 +85,36 @@ struct ScoreView: View {
         }
     }
 
-    private func scheduleList(_ s: MatchSchedule) -> some View {
-        ScrollViewReader { proxy in
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 10) {
-                    ForEach(s.days, id: \.date) { day in
-                        // 「今天」标红，进来就能一眼看出落点在哪
+    private func scheduleList(_ schedule: MatchSchedule, columns: [GridItem]) -> some View {
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 10) {
+                ForEach(schedule.days, id: \.date) { day in
+                    VStack(alignment: .leading, spacing: 8) {
                         Text(day.label.isEmpty ? day.date : day.label)
                             .font(.system(size: 13, weight: .bold))
                             .foregroundStyle(day.isToday ? Theme.red : Theme.textSecondary)
                             .padding(.horizontal, 20).padding(.top, 6)
-                            .id(day.date)
-                        ForEach(Array(day.matches.enumerated()), id: \.offset) { _, m in
-                            if m.hasScore {
-                                NavigationLink(value: ScoreRoute.board(bizType: m.scoreBizType, bizNo: m.scoreBizNo)) {
-                                    MatchCard(match: m)
+                        LazyVGrid(columns: columns, spacing: 8) {
+                            ForEach(day.matches, id: \.matchId) { match in
+                                if match.hasScore {
+                                    TabRouteLink(value: ScoreRoute.board(bizType: match.scoreBizType, bizNo: match.scoreBizNo)) {
+                                        MatchCard(match: match)
+                                    }
+                                } else {
+                                    MatchCard(match: match)
                                 }
-                                .buttonStyle(.plain)
-                            } else {
-                                MatchCard(match: m)
                             }
                         }
                     }
+                    .id(day.date)
                 }
-                .padding(.vertical, 12)
             }
-            .refreshable { await load(tag) }
-            // 赛程横跨整个赛季，第一场往往是几个月前的，所以默认停在「今天」而不是列表顶部
-            .onAppear { proxy.scrollTo(anchorDay(s), anchor: .top) }
-            .onChange(of: tag) { if let s = cache[tag] { proxy.scrollTo(anchorDay(s), anchor: .top) } }
+            .scrollTargetLayout()
+            .padding(.vertical, 12)
         }
-        .id(tag)   // 换分区时重建列表，避免沿用上一个分区的滚动位置
+        .scrollPosition(id: $schedulePosition, anchor: .top)
+        .refreshable { await load(tag) }
+        .id(tag)
     }
 
     /// 虎扑给的锚点那场比赛所在的日期；没给时退回第一个「今天」
@@ -126,6 +130,7 @@ struct ScoreView: View {
         guard t != tag else { return }
         tag = t
         errorText = nil
+        schedulePosition = cache[t].flatMap(anchorDay)
         if cache[t] == nil { Task { await load(t) } }
     }
 
@@ -133,7 +138,9 @@ struct ScoreView: View {
         loading = true
         errorText = nil
         do {
-            cache[t] = try await Deps.shared.matchScraper.fetchSchedule(tag: t)
+            let schedule = try await Deps.shared.matchScraper.fetchSchedule(tag: t)
+            cache[t] = schedule
+            if t == tag, schedulePosition == nil { schedulePosition = anchorDay(schedule) }
         } catch {
             if t == tag { errorText = error.localizedDescription }
         }
@@ -244,6 +251,7 @@ struct ScoreBoardView: View {
                             .padding(.horizontal, 20).padding(.vertical, 8)
                     }
                     .padding(.vertical, 12)
+                    .readableDetail()
                 }
             } else if board != nil {
                 placeholder("这场比赛还没有评分")
@@ -258,7 +266,7 @@ struct ScoreBoardView: View {
         .background(Theme.appBg)
         .navigationTitle(board.map { $0.title.isEmpty ? "评分" : $0.title } ?? "评分")
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar(.hidden, for: .tabBar)
+        .detailTabBarVisibility()
         .task { if board == nil { await load() } }
     }
 
@@ -359,9 +367,10 @@ struct ScoreItemView: View {
                         if loadingMore { ProgressView().frame(maxWidth: .infinity).padding() }
                     }
                     .padding(.vertical, 12)
+                    .readableDetail()
                 }
                 .scrollDismissesKeyboard(.interactively)
-                .safeAreaInset(edge: .bottom) { inputBar }
+                .safeAreaInset(edge: .bottom) { inputBar.readableDetail() }
             } else {
                 VStack(spacing: 12) {
                     Text(errorText ?? "加载失败").font(.system(size: 14)).foregroundStyle(Theme.red)
@@ -373,7 +382,7 @@ struct ScoreItemView: View {
         .background(Theme.appBg)
         .navigationTitle(detail?.name ?? "评分")
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar(.hidden, for: .tabBar)
+        .detailTabBarVisibility()
         .overlay(alignment: .center) {
             if let toast {
                 Text(toast)
@@ -699,6 +708,7 @@ struct TodayScoreStrip: View {
             }
             .padding(.horizontal, 14).padding(.vertical, 2)
         }
+        .clipped()
     }
 
     private func chip(_ m: HomeMatch) -> some View {

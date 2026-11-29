@@ -7,6 +7,8 @@ enum AppTab: Hashable, CaseIterable {
 @Observable
 final class AppRouter {
     var selectedTab: AppTab = .home
+    var sidebarExpanded = false
+    var followedZonesVersion = 0
     private var paths = Dictionary(uniqueKeysWithValues: AppTab.allCases.map { ($0, NavigationPath()) })
 
     var canPop: Bool { canPop(selectedTab) }
@@ -25,6 +27,12 @@ final class AppRouter {
 
     func push<Route: Hashable>(_ route: Route, on tab: AppTab? = nil) {
         paths[tab ?? selectedTab, default: NavigationPath()].append(route)
+    }
+
+    func show<Route: Hashable>(_ route: Route) {
+        var path = NavigationPath()
+        path.append(route)
+        paths[selectedTab] = path
     }
 
     func pop() {

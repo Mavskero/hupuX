@@ -2,105 +2,270 @@
 //  SearchView.swift
 //  HupuX
 //
-//  搜索（原生实现，走 hupuScraper.fetchSearch）。安卓版是内嵌 WebView，这里做成原生更贴 iOS。
-//
 
 import SwiftUI
 import Shared
 
 struct SearchView: View {
-    @Environment(AppRouter.self) private var router
+    @AppStorage("recent_searches") private var historyData = Data()
+    @State private var scope: Scope = .posts
     @State private var query = ""
-    @State private var results: [Post] = []
-    @State private var loading = false
-    @State private var searched = false
+    @State private var request: Request?
+    @State private var page: Results?
+    @State private var errorText: String?
+    @State private var visibleResult: String?
+    @FocusState private var searchFocused: Bool
 
-    var body: some View {
-        NavigationStack(path: router.path(for: .search)) {
-            VStack(spacing: 0) {
-                header
-                content
+    private enum Scope: String, CaseIterable, Codable {
+        case posts, zones, userID
+
+        var title: String {
+            switch self {
+            case .posts: "帖子"
+            case .zones: "专区"
+            case .userID: "用户"
             }
-            .background(Theme.appBg)
-            .toolbar(.hidden, for: .navigationBar)
-            .hupuDestinations()
+        }
+
+        var prompt: LocalizedStringKey {
+            switch self {
+            case .posts: "搜索帖子"
+            case .zones: "搜索专区"
+            case .userID: "输入用户 ID"
+            }
+        }
+
+        var icon: String {
+            switch self {
+            case .posts: "doc.text"
+            case .zones: "square.grid.2x2"
+            case .userID: "person"
+            }
         }
     }
 
-    private var header: some View {
-        VStack(spacing: 10) {
-            HStack {
-                Text("搜索").font(.system(size: 20, weight: .heavy)).foregroundStyle(.white)
-                Spacer()
+    private struct Entry: Codable, Hashable {
+        let scope: Scope
+        let query: String
+    }
+
+    private struct Request: Equatable {
+        let id = UUID()
+        let entry: Entry
+    }
+
+    private enum Results {
+        case posts([Post])
+        case zones([Zone])
+        case user(UserProfile)
+    }
+
+    private var recent: [Entry] {
+        (try? JSONDecoder().decode([Entry].self, from: historyData)) ?? []
+    }
+
+    var body: some View {
+        AdaptiveTab(tab: .search, prompt: "选择一条搜索结果", symbol: "magnifyingglass") { layout in
+            VStack(spacing: 0) {
+                header(layout: layout)
+                content(columns: layout.feedColumns)
             }
+            .background(Theme.appBg)
+            .hupuStatusBar(lightContent: layout == .portrait || ThemeSettings.shared.amoled)
+        } sidebar: { expanded in
+            ForEach(Scope.allCases, id: \.self) { option in
+                SidebarRow(title: option.title, icon: option.icon, expanded: expanded, selected: scope == option) {
+                    select(option)
+                }
+            }
+            if !recent.isEmpty {
+                Divider().overlay(.white.opacity(0.3)).padding(.vertical, 5)
+                if expanded {
+                    Text("最近搜索").font(.caption).foregroundStyle(.white.opacity(0.85))
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 10)
+                }
+                ForEach(recent, id: \.self) { entry in
+                    SidebarRow(title: entry.query, icon: "clock", expanded: expanded) {
+                        scope = entry.scope
+                        query = entry.query
+                        submit()
+                    }
+                }
+            }
+        }
+        .task(id: request) {
+            if let request { await search(request) }
+        }
+    }
+
+    private func header(layout: TabLayout) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text("搜索").font(.system(size: 20, weight: .heavy))
+                Spacer()
+                if layout == .compact {
+                    Menu {
+                        ForEach(Scope.allCases, id: \.self) { option in
+                            Button { select(option) } label: {
+                                Label(option.title, systemImage: scope == option ? "checkmark" : option.icon)
+                            }
+                        }
+                    } label: {
+                        Label(scope.title, systemImage: "chevron.down")
+                            .font(.subheadline)
+                    }
+                    .accessibilityLabel("搜索范围")
+                    .accessibilityValue(scope.title)
+                }
+            }
+            .foregroundStyle(.white)
             .padding(.horizontal, 20)
 
             HStack(spacing: 8) {
-                Image(systemName: "magnifyingglass").foregroundStyle(Theme.textTertiary)
-                TextField("搜索帖子", text: $query)
+                Image(systemName: "magnifyingglass").foregroundStyle(Theme.textSecondary)
+                TextField(scope.prompt, text: $query)
                     .submitLabel(.search)
+                    .focused($searchFocused)
                     .foregroundStyle(Theme.textPrimary)
-                    .onSubmit { Task { await search() } }
+                    .onSubmit(submit)
                 if !query.isEmpty {
                     Button {
-                        query = ""; results = []; searched = false
+                        query = ""
+                        request = nil
+                        page = nil
+                        errorText = nil
                     } label: {
-                        Image(systemName: "xmark.circle.fill").foregroundStyle(Theme.textTertiary)
+                        Image(systemName: "xmark.circle.fill").foregroundStyle(Theme.textSecondary)
                     }
+                    .accessibilityLabel("清除搜索")
                 }
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 9)
-            .background(Color.white)
-            .clipShape(Capsule())
+            .background(Theme.placeholder, in: Capsule())
             .padding(.horizontal, 16)
         }
         .padding(.top, 8)
         .padding(.bottom, 12)
-        .frame(maxWidth: .infinity)
         .background(
-            LinearGradient(colors: Theme.headerColors, startPoint: .top, endPoint: .bottom)
-                .ignoresSafeArea(edges: .top)
+            LinearGradient(colors: Theme.headerColors, startPoint: .top, endPoint: .bottom),
+            ignoresSafeAreaEdges: layout == .split ? .top : [.top, .horizontal]
         )
     }
 
-    @ViewBuilder private var content: some View {
-        if loading {
+    @ViewBuilder private func content(columns: [GridItem]) -> some View {
+        if let errorText {
+            Text(errorText)
+                .foregroundStyle(Theme.textSecondary)
+                .multilineTextAlignment(.center)
+                .padding()
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else if let page {
+            resultList(page, columns: columns)
+        } else if request != nil {
             ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
-        } else if searched && results.isEmpty {
-            Text("没有找到相关帖子")
+        } else {
+            Text(scope.prompt)
                 .foregroundStyle(Theme.textSecondary)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-        } else if !searched {
-            Text("输入关键词搜索")
-                .foregroundStyle(Theme.textTertiary)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-        } else {
-            ScrollView {
-                LazyVStack(spacing: 10) {
-                    ForEach(Array(results.enumerated()), id: \.offset) { _, post in
-                        NavigationLink(value: PostRoute(tid: post.tid)) {
-                            PostRow(post: post)
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
-                .padding(.horizontal, 14)
-                .padding(.vertical, 10)
-            }
         }
     }
 
-    private func search() async {
-        let q = query.trimmingCharacters(in: .whitespaces)
-        guard !q.isEmpty else { return }
-        loading = true
-        searched = true
-        do {
-            results = try await Deps.shared.hupuScraper.fetchSearch(query: q)
-        } catch {
-            results = []
+    @ViewBuilder private func resultList(_ page: Results, columns: [GridItem]) -> some View {
+        switch page {
+        case .posts(let posts) where posts.isEmpty:
+            emptyResults
+        case .zones(let zones) where zones.isEmpty:
+            emptyResults
+        default:
+            ScrollView {
+                LazyVGrid(columns: columns, spacing: 10) {
+                    switch page {
+                    case .posts(let posts):
+                        ForEach(posts, id: \.tid) { post in
+                            TabRouteLink(value: PostRoute(tid: post.tid)) { PostRow(post: post) }
+                        }
+                    case .zones(let zones):
+                        ForEach(zones, id: \.topicId) { zone in
+                            let route = ZoneRoute(topicId: zone.topicId, name: zone.topicName)
+                            TabRouteLink(value: route) { resultRow(zone.topicName, icon: "square.grid.2x2") }
+                                .id(String(zone.topicId))
+                        }
+                    case .user(let profile):
+                        TabRouteLink(value: ProfileRoute.userSpace(uid: profile.uid)) {
+                            resultRow(profile.nickname, icon: "person.crop.circle")
+                        }
+                    }
+                }
+                .scrollTargetLayout()
+                .padding(14)
+            }
+            .scrollPosition(id: $visibleResult)
         }
-        loading = false
+    }
+
+    private var emptyResults: some View {
+        Text("没有找到相关结果")
+            .foregroundStyle(Theme.textSecondary)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private func resultRow(_ title: String, icon: String) -> some View {
+        Label(title, systemImage: icon)
+            .foregroundStyle(Theme.textPrimary)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(14)
+            .background(Theme.cardBg, in: .rect(cornerRadius: 12))
+    }
+
+    private func select(_ option: Scope) {
+        guard scope != option else { return }
+        scope = option
+        request = nil
+        page = nil
+        errorText = nil
+    }
+
+    private func submit() {
+        let text = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return }
+        if scope == .userID, text.range(of: "^[A-Za-z0-9_-]+$", options: .regularExpression) == nil {
+            request = nil
+            page = nil
+            errorText = "请输入虎扑用户 ID"
+            return
+        }
+        searchFocused = false
+        page = nil
+        errorText = nil
+        visibleResult = nil
+        let entry = Entry(scope: scope, query: text)
+        request = Request(entry: entry)
+        if let data = try? JSONEncoder().encode(Array(([entry] + recent.filter { $0 != entry }).prefix(10))) {
+            historyData = data
+        }
+    }
+
+    private func search(_ request: Request) async {
+        let text = request.entry.query
+        do {
+            let result: Results
+            switch request.entry.scope {
+            case .posts:
+                let posts = try await Deps.shared.hupuScraper.fetchSearch(query: text)
+                result = .posts(posts.unique(by: \.tid))
+            case .zones:
+                let categories = try await Deps.shared.zoneRepository.getZoneList()
+                let zones = categories.flatMap(\.zones).filter { $0.topicName.localizedStandardContains(text) }
+                result = .zones(zones.unique(by: \.topicId))
+            case .userID:
+                let profile = try await Deps.shared.desktopScraper.fetchUserProfile(uid: text)
+                result = .user(profile)
+            }
+            if !Task.isCancelled, request == self.request { page = result }
+        } catch {
+            if !Task.isCancelled, request == self.request { errorText = "搜索失败，请稍后重试" }
+        }
     }
 }

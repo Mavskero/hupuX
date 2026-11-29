@@ -37,7 +37,7 @@ struct SettingsView: View {
         .background(Theme.appBg)
         .navigationTitle("设置")
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar(.hidden, for: .tabBar)
+        .detailTabBarVisibility()
     }
 
     private var statusCard: some View {

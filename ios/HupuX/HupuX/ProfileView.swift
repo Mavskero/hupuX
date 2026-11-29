@@ -16,14 +16,15 @@ struct ProfileView: View {
     @State private var loading = false
     @State private var errorText: String?
     @State private var showLogin = false
+    @State private var scrollPosition: String?
 
     var body: some View {
-        NavigationStack(path: router.path(for: .profile)) {
+        AdaptiveTab(tab: .profile, prompt: "选择要查看的记录", symbol: "person.crop.circle") { layout in
             Group {
                 if !session.isLoggedIn {
                     notLoggedIn
                 } else if let profile {
-                    profileContent(profile)
+                    profileContent(profile, layout: layout)
                 } else if loading {
                     ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
@@ -36,8 +37,31 @@ struct ProfileView: View {
                 }
             }
             .background(Theme.appBg)
-            .toolbar(.hidden, for: .navigationBar)
-            .hupuDestinations()
+            .hupuStatusBar(lightContent: ThemeSettings.shared.amoled || (layout == .portrait && profile != nil))
+        } sidebar: { expanded in
+            if let profile, session.isLoggedIn {
+                sidebarProfile(profile, expanded: expanded)
+                SidebarRow(title: "消息", icon: "bell", expanded: expanded,
+                           count: session.unreadCount > 0 ? session.unreadCount : nil) {
+                    router.show(ProfileRoute.messages)
+                }
+                SidebarRow(title: "发帖", icon: "doc.text", expanded: expanded, count: Int(profile.postCount)) {
+                    router.show(ProfileRoute.threads(uid: profile.uid))
+                }
+                SidebarRow(title: "回帖", icon: "bubble.left", expanded: expanded, count: Int(profile.replyCount)) {
+                    router.show(ProfileRoute.replies(uid: profile.uid))
+                }
+                SidebarRow(title: "推荐", icon: "hand.thumbsup", expanded: expanded) {
+                    router.show(ProfileRoute.recommends(uid: profile.uid))
+                }
+                SidebarRow(title: "收藏", icon: "bookmark", expanded: expanded) {
+                    router.show(ProfileRoute.favorites)
+                }
+            } else if !session.isLoggedIn {
+                SidebarRow(title: "登录", icon: "person.crop.circle", expanded: expanded) {
+                    showLogin = true
+                }
+            }
         }
         .sheet(isPresented: $showLogin) {
             NavigationStack {
@@ -85,25 +109,51 @@ struct ProfileView: View {
 
     // MARK: 已登录
 
-    private func profileContent(_ p: UserProfile) -> some View {
+    private func sidebarProfile(_ profile: UserProfile, expanded: Bool) -> some View {
+        HStack(spacing: 8) {
+            AsyncImage(url: URL(string: profile.avatar)) { phase in
+                if let image = phase.image { image.resizable().scaledToFill() }
+                else { Image(systemName: "person.crop.circle.fill").resizable().scaledToFit() }
+            }
+            .frame(width: 34, height: 34)
+            .clipShape(Circle())
+            .accessibilityHidden(true)
+
+            if expanded {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(profile.nickname).font(.subheadline.bold()).lineLimit(1)
+                    Text(profile.levelDesc).font(.caption).lineLimit(1)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: expanded ? .leading : .center)
+        .padding(.horizontal, 10)
+        .padding(.bottom, 8)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(profile.nickname)
+    }
+
+    private func profileContent(_ p: UserProfile, layout: TabLayout) -> some View {
         ScrollView {
             VStack(spacing: 12) {
-                header(p)
-                statsCard(p)
-                entriesCard(p)
+                header(p, isSplit: layout == .split).id("profile")
+                statsCard(p).id("stats")
+                if layout == .compact { entriesCard(p).id("entries") }
                 Button("退出登录") { logout() }
                     .font(.system(size: 14))
                     .foregroundStyle(Theme.textSecondary)
                     .padding(.top, 8)
+                    .id("logout")
             }
+            .scrollTargetLayout()
             .padding(.bottom, 20)
         }
+        .scrollPosition(id: $scrollPosition)
     }
 
-    private func header(_ p: UserProfile) -> some View {
-        ZStack(alignment: .bottomLeading) {
-            LinearGradient(colors: Theme.headerColors, startPoint: .top, endPoint: .bottom)
-                .ignoresSafeArea(edges: .top)
+    private func header(_ p: UserProfile, isSplit: Bool) -> some View {
+        VStack {
+            Spacer(minLength: 0)
             HStack(spacing: 12) {
                 AsyncImage(url: URL(string: p.avatar)) { phase in
                     if case .success(let img) = phase { img.resizable().scaledToFill() }
@@ -143,6 +193,10 @@ struct ProfileView: View {
             .padding(.bottom, 20)
         }
         .frame(height: 140)
+        .background(
+            LinearGradient(colors: Theme.headerColors, startPoint: .top, endPoint: .bottom),
+            ignoresSafeAreaEdges: isSplit ? .top : [.top, .horizontal]
+        )
     }
 
     private func statsCard(_ p: UserProfile) -> some View {
@@ -190,7 +244,7 @@ struct ProfileView: View {
     }
 
     private func entryRow(icon: String, label: String, route: ProfileRoute) -> some View {
-        NavigationLink(value: route) {
+        TabRouteLink(value: route) {
             HStack(spacing: 12) {
                 Image(systemName: icon).font(.system(size: 17)).foregroundStyle(Theme.red).frame(width: 24)
                 Text(label).font(.system(size: 15)).foregroundStyle(Theme.textPrimary)
@@ -208,6 +262,7 @@ struct ProfileView: View {
     private func logout() {
         session.logout()
         profile = nil
+        router.popToRoot(.profile)
     }
 
     private func load() async {

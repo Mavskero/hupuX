@@ -23,6 +23,7 @@ struct PostDetailView: View {
     @State private var loading = true
     @State private var errorText: String?
     @State private var bodyHeight: CGFloat = 1
+    @State private var scrollPosition: PostScrollTarget?
 
     @State private var showReply = false
     @State private var replyTarget: Comment?          // nil = 回复主帖
@@ -31,6 +32,10 @@ struct PostDetailView: View {
     @State private var hasMoreComments = false
     @State private var loadingMoreComments = false
     @State private var viewerImage: ViewerImage?      // 全屏看图
+
+    private enum PostScrollTarget: Hashable {
+        case body, comments, comment(String)
+    }
 
     private var loggedIn: Bool { Deps.shared.cookieStorage.isLoggedIn }
     private var fid: String { desktop?.fid ?? "" }
@@ -49,9 +54,9 @@ struct PostDetailView: View {
             if let detail {
                 ScrollView {
                     LazyVStack(spacing: 8) {
-                        headerCard(detail)
-                        commentsHeader(detail)
-                        ForEach(Array(displayedComments.enumerated()), id: \.offset) { idx, c in
+                        headerCard(detail).id(PostScrollTarget.body)
+                        commentsHeader(detail).id(PostScrollTarget.comments)
+                        ForEach(Array(displayedComments.enumerated()), id: \.element.pid) { idx, c in
                             CommentCardView(
                                 comment: c,
                                 isLiked: likedPids.contains(c.pid),
@@ -60,6 +65,7 @@ struct PostDetailView: View {
                                 onSubReplies: c.replyCount > 0 ? { openSubReplies(c) } : nil
                             )
                             .padding(.horizontal, 14)
+                            .id(PostScrollTarget.comment(c.pid))
                             .onAppear {
                                 if sortMode == 0 && idx >= displayedComments.count - 3 {
                                     Task { await loadMoreComments() }
@@ -68,8 +74,11 @@ struct PostDetailView: View {
                         }
                         if loadingMoreComments { ProgressView().padding() }
                     }
+                    .scrollTargetLayout()
                     .padding(.vertical, 10)
+                    .readableDetail()
                 }
+                .scrollPosition(id: $scrollPosition)
                 .background(Theme.appBg)
             } else if loading {
                 ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity).background(Theme.appBg)
@@ -79,25 +88,27 @@ struct PostDetailView: View {
         }
         .navigationTitle(navTitle)
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar(.hidden, for: .tabBar)
+        .detailTabBarVisibility()
         .toolbar {
             if canInteract {
-                ToolbarItem(placement: .navigationBarTrailing) {
-                    HStack(spacing: 16) {
-                        Button { Task { await toggleCollect() } } label: {
-                            Image(systemName: isCollected ? "bookmark.fill" : "bookmark")
-                                .foregroundStyle(isCollected ? Theme.red : Theme.textSecondary)
-                        }
-                        Button { Task { await toggleRecommend() } } label: {
-                            Image(systemName: isRecommended ? "hand.thumbsup.fill" : "hand.thumbsup")
-                                .foregroundStyle(isRecommended ? Theme.red : Theme.textSecondary)
-                        }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button { Task { await toggleCollect() } } label: {
+                        Label(isCollected ? "取消收藏" : "收藏", systemImage: isCollected ? "bookmark.fill" : "bookmark")
+                            .foregroundStyle(isCollected ? Theme.red : Theme.textSecondary)
                     }
                 }
+                .staysInTopBar()
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button { Task { await toggleRecommend() } } label: {
+                        Label(isRecommended ? "取消推荐" : "推荐", systemImage: isRecommended ? "hand.thumbsup.fill" : "hand.thumbsup")
+                            .foregroundStyle(isRecommended ? Theme.red : Theme.textSecondary)
+                    }
+                }
+                .staysInTopBar()
             }
         }
         .safeAreaInset(edge: .bottom) {
-            if canInteract { replyBar }
+            if canInteract { replyBar.readableDetail() }
         }
         .sheet(isPresented: $showReply) {
             ReplySheet(
@@ -554,11 +565,12 @@ struct SubRepliesView: View {
                 }
             }
             .padding(.bottom, 20)
+            .readableDetail()
         }
         .background(Theme.appBg)
         .navigationTitle("回复详情")
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar(.hidden, for: .tabBar)
+        .detailTabBarVisibility()
         .task { await load() }
     }
 

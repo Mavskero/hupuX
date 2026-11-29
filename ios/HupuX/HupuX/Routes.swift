@@ -77,10 +77,16 @@ extension View {
 /// 各 Tab 顶部的红色渐变标题栏（会延伸到状态栏下）。
 struct RedTitleBar<Trailing: View>: View {
     let title: String
+    let fillsHorizontalSafeArea: Bool
     @ViewBuilder var trailing: () -> Trailing
 
-    init(_ title: String, @ViewBuilder trailing: @escaping () -> Trailing = { EmptyView() }) {
+    init(
+        _ title: String,
+        fillsHorizontalSafeArea: Bool = true,
+        @ViewBuilder trailing: @escaping () -> Trailing = { EmptyView() }
+    ) {
         self.title = title
+        self.fillsHorizontalSafeArea = fillsHorizontalSafeArea
         self.trailing = trailing
     }
 
@@ -97,8 +103,8 @@ struct RedTitleBar<Trailing: View>: View {
         .padding(.bottom, 12)
         .frame(maxWidth: .infinity)
         .background(
-            LinearGradient(colors: Theme.headerColors, startPoint: .top, endPoint: .bottom)
-                .ignoresSafeArea(edges: .top)
+            LinearGradient(colors: Theme.headerColors, startPoint: .top, endPoint: .bottom),
+            ignoresSafeAreaEdges: fillsHorizontalSafeArea ? [.top, .horizontal] : .top
         )
     }
 }

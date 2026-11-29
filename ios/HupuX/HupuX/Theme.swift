@@ -7,7 +7,6 @@
 //
 
 import SwiftUI
-import Combine
 
 extension Color {
     init(hex: UInt32) {
@@ -22,14 +21,13 @@ extension Color {
 }
 
 /// 全局主题设置（AMOLED 省电黑开关），持久化在 UserDefaults。
-/// 切换后由 RootView 通过 `.id(theme.amoled)` 触发整树重建，
-/// 使下面 Theme 的计算属性重新取值。
-final class ThemeSettings: ObservableObject {
+@Observable
+final class ThemeSettings {
     static let shared = ThemeSettings()
 
     private static let key = "amoled_theme"
 
-    @Published var amoled: Bool {
+    var amoled: Bool {
         didSet { UserDefaults.standard.set(amoled, forKey: Self.key) }
     }
 
@@ -61,8 +59,7 @@ enum Theme {
 
     /// 顶栏品牌渐变色（AMOLED 下为纯黑，防大块红色烧屏）
     static var headerColors: [Color] { amoled ? [.black, .black] : [red, redDark] }
-    /// 底部 TabBar 背景（AMOLED 下纯黑）
-    static var tabBarColor: Color { amoled ? .black : red }
+    static var sidebarColor: Color { amoled ? .black : redDark }
 
     /// 分段 pill：选中态（白塑料，两主题一致，黑底醒目）
     static var pillSelectedColors: [Color] { [.white, Color(hex: 0xD8D8D8)] }
@@ -70,6 +67,4 @@ enum Theme {
     static var pillUnselectedColors: [Color] {
         amoled ? [Color(hex: 0x2A2D3A), Color(hex: 0x1D2028)] : [pillRed, pillRedDark]
     }
-    /// 帖子正文 HTML 文字色（AMOLED/深色下浅色，否则深色）
-    static var bodyTextHex: String { amoled ? "#EBEBF0" : "#1A1C2E" }
 }

@@ -9,6 +9,7 @@ import SwiftUI
 import Shared
 
 struct ZoneDetailView: View {
+    @Environment(AppRouter.self) private var router
     let topicId: Int32
     let name: String
 
@@ -63,7 +64,7 @@ struct ZoneDetailView: View {
         .sheet(isPresented: $showNewPost) { NewPostView(topicId: topicId) }
         .navigationTitle(detail?.name.isEmpty == false ? detail!.name : name)
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar(.hidden, for: .tabBar)
+        .detailTabBarVisibility()
         .toolbar {
             ToolbarItem(placement: .navigationBarTrailing) {
                 Button { Task { await toggleFollow() } } label: {
@@ -84,6 +85,7 @@ struct ZoneDetailView: View {
                         topicLogo: detail?.logo ?? "", count: "", cateId: 0)
         try? await Deps.shared.followedZonesRepository.toggle(zone: zone)
         isFollowed = (try? await Deps.shared.followedZonesRepository.isFollowed(topicId: topicId))?.boolValue ?? isFollowed
+        router.followedZonesVersion += 1
     }
 
     private func headerCard(_ zone: ZoneDetail) -> some View {

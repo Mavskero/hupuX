@@ -21,7 +21,11 @@ struct HomeView: View {
     @State private var followedLoading = false
     @State private var followedLoaded = false
 
-    @State private var selectedTab = 0   // 0 推荐, 1 热榜, 2 关注
+    @State private var selectedFeed: Feed = .recommended
+    @State private var followedZones: [FollowedZoneEntity] = []
+    @State private var recommendPosition: String?
+    @State private var followedPosition: String?
+    @State private var hotPosition: Int64?
 
     @State private var homeMatches: [HomeMatch] = []
     @State private var lastMatchFetch: Date?
@@ -30,94 +34,149 @@ struct HomeView: View {
 
     private var bannerPosts: [Post] { Array(posts.filter { !$0.images.isEmpty }.prefix(5)) }
 
+    private enum Feed: CaseIterable {
+        case recommended, hot, followed
+
+        var title: String {
+            switch self {
+            case .recommended: "推荐"
+            case .hot: "热榜"
+            case .followed: "关注"
+            }
+        }
+
+        var icon: String {
+            switch self {
+            case .recommended: "sparkles"
+            case .hot: "flame"
+            case .followed: "star"
+            }
+        }
+    }
+
     var body: some View {
-        NavigationStack(path: router.path(for: .home)) {
+        AdaptiveTab(tab: .home, prompt: "选择一篇帖子", symbol: "doc.text") { layout in
             VStack(spacing: 0) {
-                header
-                content
+                header(layout: layout)
+                content(columns: layout.feedColumns)
             }
             .background(Theme.appBg)
-            .toolbar(.hidden, for: .navigationBar)
-            .hupuDestinations()
-            .task { if posts.isEmpty { await load() } }
-            .task { await refreshHomeMatches() }
-            // 比分会变，回到前台时刷新
-            .onChange(of: scenePhase) { if scenePhase == .active { Task { await refreshHomeMatches() } } }
+            .hupuStatusBar(lightContent: layout != .split || ThemeSettings.shared.amoled)
+        } sidebar: { expanded in
+            ForEach(Feed.allCases, id: \.self) { feed in
+                SidebarRow(title: feed.title, icon: feed.icon, expanded: expanded, selected: selectedFeed == feed) {
+                    select(feed)
+                }
+            }
+            if !followedZones.isEmpty {
+                Divider().overlay(.white.opacity(0.3)).padding(.vertical, 5)
+                ForEach(followedZones, id: \.topicId) { zone in
+                    SidebarRow(title: zone.topicName, icon: "rectangle.grid.1x2", expanded: expanded,
+                               color: [.indigo, .orange, .teal][Int(zone.topicId.magnitude) % 3]) {
+                        router.show(ZoneRoute(topicId: zone.topicId, name: zone.topicName))
+                    }
+                }
+            }
+            Divider().overlay(.white.opacity(0.3)).padding(.vertical, 5)
+            SidebarRow(title: "主题", icon: ThemeSettings.shared.amoled ? "sun.max" : "moon", expanded: expanded) {
+                ThemeSettings.shared.toggle()
+            }
+            SidebarRow(title: "设置", icon: "gearshape", expanded: expanded) {
+                router.show(SettingsRoute())
+            }
+        }
+        .task { if posts.isEmpty { await load() } }
+        .task { await refreshHomeMatches() }
+        .task(id: router.followedZonesVersion) {
+            await refreshFollowedZones()
+            followedLoaded = false
+            if selectedFeed == .followed { await loadFollowed() }
+        }
+        .onChange(of: scenePhase) {
+            if scenePhase == .active { Task { await refreshHomeMatches() } }
+        }
+    }
+
+    private func select(_ feed: Feed) {
+        selectedFeed = feed
+        if feed == .hot && hotItems.isEmpty && !hotLoading {
+            Task { await loadHot() }
+        }
+        if feed == .followed && !followedLoaded && !followedLoading {
+            Task { await loadFollowed() }
         }
     }
 
     // MARK: 顶栏
 
-    private var header: some View {
+    private func header(layout: TabLayout) -> some View {
         VStack(spacing: 12) {
             HStack {
                 Text("虎扑")
                     .font(.system(size: 24, weight: .heavy))
                     .foregroundStyle(.white)
                 Spacer()
-                Button { ThemeSettings.shared.toggle() } label: {
-                    Image(systemName: ThemeSettings.shared.amoled ? "sun.max" : "moon.fill")
-                        .font(.system(size: 20))
-                        .foregroundStyle(.white)
-                }
-                NavigationLink(value: SettingsRoute()) {
-                    Image(systemName: "gearshape")
-                        .accessibilityLabel("设置")
-                        .font(.system(size: 20))
-                        .foregroundStyle(.white)
+                if layout == .compact {
+                    Button { ThemeSettings.shared.toggle() } label: {
+                        Image(systemName: ThemeSettings.shared.amoled ? "sun.max" : "moon.fill")
+                            .font(.system(size: 20))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("主题")
+                    TabRouteLink(value: SettingsRoute()) {
+                        Image(systemName: "gearshape").font(.system(size: 20))
+                    }
+                    .accessibilityLabel("设置")
                 }
             }
+            .foregroundStyle(.white)
             .padding(.horizontal, 20)
 
-            HStack(spacing: 12) {
-                pill("推荐", index: 0)
-                pill("热榜", index: 1)
-                pill("关注", index: 2)
+            if layout == .compact {
+                HStack(spacing: 12) {
+                    ForEach(Feed.allCases, id: \.self) { pill($0) }
+                }
+                .padding(.horizontal, 16)
             }
-            .padding(.horizontal, 16)
         }
         .padding(.top, 8)
         .padding(.bottom, 12)
         .frame(maxWidth: .infinity)
         .background(
-            LinearGradient(colors: Theme.headerColors,
-                           startPoint: .top, endPoint: .bottom)
-                .ignoresSafeArea(edges: .top)
+            LinearGradient(colors: Theme.headerColors, startPoint: .top, endPoint: .bottom),
+            ignoresSafeAreaEdges: layout == .split ? .top : [.top, .horizontal]
         )
     }
 
-    private func pill(_ label: String, index: Int) -> some View {
-        let selected = selectedTab == index
-        return Text(label)
-            .font(.system(size: 14, weight: .bold))
-            .foregroundStyle(selected ? Theme.textSecondary : .white)
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 10)
-            .background {
-                Capsule().fill(
-                    LinearGradient(colors: selected ? Theme.pillSelectedColors
-                                                    : Theme.pillUnselectedColors,
-                                   startPoint: .top, endPoint: .bottom))
-            }
-            .contentShape(Capsule())
-            .onTapGesture {
-                selectedTab = index
-                if index == 1 && hotItems.isEmpty { Task { await loadHot() } }
-                if index == 2 && !followedLoaded { Task { await loadFollowed() } }
-            }
+    private func pill(_ feed: Feed) -> some View {
+        let selected = selectedFeed == feed
+        return Button { select(feed) } label: {
+            Text(feed.title)
+                .font(.system(size: 14, weight: .bold))
+                .foregroundStyle(selected ? Color(hex: 0x45495B) : .white)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 10)
+                .background {
+                    Capsule().fill(
+                        LinearGradient(colors: selected ? Theme.pillSelectedColors : Theme.pillUnselectedColors,
+                                       startPoint: .top, endPoint: .bottom)
+                    )
+                }
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
-    // MARK: 内容
-
-    @ViewBuilder private var content: some View {
-        switch selectedTab {
-        case 1: hotFeed
-        case 2: followedFeed
-        default: recommendFeed
+    @ViewBuilder private func content(columns: [GridItem]) -> some View {
+        switch selectedFeed {
+        case .recommended: recommendFeed(columns: columns)
+        case .hot: hotFeed(columns: columns)
+        case .followed: followedFeed(columns: columns)
         }
     }
 
-    @ViewBuilder private var recommendFeed: some View {
+    @ViewBuilder private func recommendFeed(columns: [GridItem]) -> some View {
         if loading && posts.isEmpty {
             ProgressView("加载中…").frame(maxWidth: .infinity, maxHeight: .infinity)
         } else if let errorText {
@@ -134,16 +193,18 @@ struct HomeView: View {
                     TodayScoreStrip(matches: homeMatches).padding(.top, 10)
                 }
                 banner
-                LazyVStack(spacing: 10) {
-                    ForEach(Array(posts.enumerated()), id: \.offset) { _, post in
-                        NavigationLink(value: PostRoute(tid: post.tid)) {
+                LazyVGrid(columns: columns, spacing: 10) {
+                    ForEach(posts, id: \.tid) { post in
+                        TabRouteLink(value: PostRoute(tid: post.tid)) {
                             PostRow(post: post)
                         }
                         .buttonStyle(.plain)
                     }
                 }
+                .scrollTargetLayout()
                 .padding(.horizontal, 14).padding(.vertical, 10)
             }
+            .scrollPosition(id: $recommendPosition)
             .refreshable { await load() }
         }
     }
@@ -164,8 +225,8 @@ struct HomeView: View {
     @ViewBuilder private var banner: some View {
         if !bannerPosts.isEmpty {
             TabView {
-                ForEach(Array(bannerPosts.enumerated()), id: \.offset) { _, post in
-                    NavigationLink(value: PostRoute(tid: post.tid)) {
+                ForEach(bannerPosts, id: \.tid) { post in
+                    TabRouteLink(value: PostRoute(tid: post.tid)) {
                         ZStack(alignment: .bottomLeading) {
                             AsyncImage(url: URL(string: post.images.first ?? "")) { phase in
                                 if case .success(let img) = phase { img.resizable().scaledToFill() }
@@ -184,19 +245,22 @@ struct HomeView: View {
                                     .foregroundStyle(.white).lineLimit(2)
                             }
                             .padding(12)
+                            .padding(.bottom, 14)
                         }
                     }
                     .buttonStyle(.plain)
                 }
             }
             .tabViewStyle(.page(indexDisplayMode: .automatic))
-            .frame(height: 180)
+            .aspectRatio(16.0 / 9.0, contentMode: .fit)
+            .frame(maxWidth: 500)
             .clipShape(RoundedRectangle(cornerRadius: 16))
+            .frame(maxWidth: .infinity)
             .padding(.horizontal, 14).padding(.top, 10)
         }
     }
 
-    @ViewBuilder private var followedFeed: some View {
+    @ViewBuilder private func followedFeed(columns: [GridItem]) -> some View {
         if followedLoading && followedPosts.isEmpty {
             ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
         } else if followedLoaded && followedPosts.isEmpty {
@@ -208,33 +272,37 @@ struct HomeView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
             ScrollView {
-                LazyVStack(spacing: 10) {
-                    ForEach(Array(followedPosts.enumerated()), id: \.offset) { _, post in
-                        NavigationLink(value: PostRoute(tid: post.tid)) { PostRow(post: post) }
+                LazyVGrid(columns: columns, spacing: 10) {
+                    ForEach(followedPosts, id: \.tid) { post in
+                        TabRouteLink(value: PostRoute(tid: post.tid)) { PostRow(post: post) }
                             .buttonStyle(.plain)
                     }
                 }
+                .scrollTargetLayout()
                 .padding(.horizontal, 14).padding(.vertical, 10)
             }
+            .scrollPosition(id: $followedPosition)
             .refreshable { await loadFollowed() }
         }
     }
 
-    @ViewBuilder private var hotFeed: some View {
+    @ViewBuilder private func hotFeed(columns: [GridItem]) -> some View {
         if hotLoading && hotItems.isEmpty {
             ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
             ScrollView {
-                LazyVStack(spacing: 8) {
-                    ForEach(Array(hotItems.enumerated()), id: \.offset) { _, item in
-                        NavigationLink(value: TopicRoute(tagId: item.tagId, name: item.tagName)) {
+                LazyVGrid(columns: columns, spacing: 8) {
+                    ForEach(hotItems, id: \.tagId) { item in
+                        TabRouteLink(value: TopicRoute(tagId: item.tagId, name: item.tagName)) {
                             hotRow(item)
                         }
                         .buttonStyle(.plain)
                     }
                 }
+                .scrollTargetLayout()
                 .padding(.horizontal, 14).padding(.vertical, 10)
             }
+            .scrollPosition(id: $hotPosition)
             .refreshable { await loadHot() }
         }
     }
@@ -283,7 +351,7 @@ struct HomeView: View {
         loading = true
         errorText = nil
         do {
-            posts = try await Deps.shared.homeRepository.getPosts()
+            posts = try await Deps.shared.homeRepository.getPosts().unique(by: \.tid)
         } catch {
             errorText = error.localizedDescription
         }
@@ -293,22 +361,30 @@ struct HomeView: View {
     private func loadHot() async {
         hotLoading = true
         do {
-            hotItems = try await Deps.shared.homeRepository.getHotItems()
+            hotItems = try await Deps.shared.homeRepository.getHotItems().unique(by: \.tagId)
         } catch {}
         hotLoading = false
     }
 
+    private func refreshFollowedZones() async {
+        if let zones = try? await Deps.shared.followedZonesRepository.getAllOnce(), !Task.isCancelled {
+            followedZones = zones
+        }
+    }
+
     private func loadFollowed() async {
         followedLoading = true
-        let zones = (try? await Deps.shared.followedZonesRepository.getAllOnce()) ?? []
+        defer { followedLoading = false }
+        await refreshFollowedZones()
         var pool: [Post] = []
-        for z in zones {
+        for z in followedZones {
+            guard !Task.isCancelled else { return }
             if let page = try? await Deps.shared.zoneRepository.getZonePosts(topicId: z.topicId, cursor: nil) {
                 pool += page.posts
             }
         }
-        followedPosts = pool
+        guard !Task.isCancelled else { return }
+        followedPosts = pool.unique(by: \.tid)
         followedLoaded = true
-        followedLoading = false
     }
 }

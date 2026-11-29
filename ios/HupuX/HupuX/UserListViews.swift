@@ -229,7 +229,7 @@ struct UserSpaceView: View {
         .background(Theme.appBg)
         .navigationTitle("用户主页")
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar(.hidden, for: .tabBar)
+        .detailTabBarVisibility()
     }
 
     private func pill(_ label: String, _ index: Int) -> some View {
@@ -312,7 +312,7 @@ private struct ListChrome: ViewModifier {
             content
                 .navigationTitle(title)
                 .navigationBarTitleDisplayMode(.inline)
-                .toolbar(.hidden, for: .tabBar)
+                .detailTabBarVisibility()
         } else {
             content
         }

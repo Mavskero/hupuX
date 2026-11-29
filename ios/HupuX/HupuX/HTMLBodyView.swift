@@ -18,19 +18,21 @@ struct HTMLBodyView: UIViewRepresentable {
     func makeUIView(context: Context) -> WKWebView {
         let config = WKWebViewConfiguration()
         let ucc = config.userContentController
-        ucc.add(WeakMessageHandler(context.coordinator), name: "imgClick")
-        ucc.addUserScript(WKUserScript(source: Self.imgClickJS, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
+        let messages = WeakMessageHandler(context.coordinator)
+        ucc.add(messages, name: "imgClick")
+        ucc.add(messages, name: "bodySize")
+        ucc.addUserScript(WKUserScript(source: Self.bodyScript, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
         let wv = WKWebView(frame: .zero, configuration: config)
         wv.scrollView.isScrollEnabled = false
         wv.isOpaque = false
         wv.backgroundColor = .clear
         wv.scrollView.backgroundColor = .clear
-        context.coordinator.observe(wv)
         return wv
     }
 
     func updateUIView(_ wv: WKWebView, context: Context) {
-        context.coordinator.onImageTap = onImageTap
+        wv.overrideUserInterfaceStyle = ThemeSettings.shared.amoled ? .dark : .light
+        context.coordinator.parent = self
         if context.coordinator.loadedHTML != html {
             context.coordinator.loadedHTML = html
             wv.loadHTMLString(Self.page(html), baseURL: URL(string: "https://m.hupu.com/"))
@@ -43,8 +45,9 @@ struct HTMLBodyView: UIViewRepresentable {
         <!DOCTYPE html><html><head>
         <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
         <style>
-        body{background:transparent;color:\(Theme.bodyTextHex);font-size:15px;line-height:1.65;
+        body{display:flow-root;background:transparent;color:#1A1C2E;font-size:15px;line-height:1.65;
              margin:0;padding:0;word-break:break-word}
+        @media(prefers-color-scheme:dark){body{color:#EBEBF0}}
         p{margin:6px 0}a{color:#EA0E20}
         img{max-width:100%;height:auto;display:block;margin:8px 0;border-radius:4px}
         .img-grid{display:flex;flex-wrap:wrap;gap:4px;margin:8px 0}
@@ -56,7 +59,15 @@ struct HTMLBodyView: UIViewRepresentable {
     }
 
     // 动图优先取 data-gif：虎扑给动图的 src 是 OSS 转出来的静态 jpg（同安卓）
-    private static let imgClickJS = """
+    private static let bodyScript = """
+    const reportHeight = () => {
+      const height = Math.ceil(document.body.getBoundingClientRect().height);
+      window.webkit.messageHandlers.bodySize.postMessage(height);
+    };
+    new ResizeObserver(reportHeight).observe(document.body);
+    window.addEventListener('resize', reportHeight);
+    reportHeight();
+
     document.querySelectorAll('img').forEach(function(img){
       img.style.cursor='pointer';
       img.addEventListener('click', function(e){
@@ -68,24 +79,22 @@ struct HTMLBodyView: UIViewRepresentable {
     """
 
     final class Coordinator: NSObject, WKScriptMessageHandler {
-        let parent: HTMLBodyView
+        var parent: HTMLBodyView
         var loadedHTML: String?
-        var onImageTap: ((String) -> Void)?
-
-        func userContentController(_ ucc: WKUserContentController, didReceive message: WKScriptMessage) {
-            guard message.name == "imgClick", let url = message.body as? String, !url.isEmpty else { return }
-            onImageTap?(url)
-        }
-        private var observation: NSKeyValueObservation?
 
         init(_ parent: HTMLBodyView) { self.parent = parent }
 
-        // 观察 contentSize —— 图片陆续加载会不断变高，随之更新
-        func observe(_ wv: WKWebView) {
-            observation = wv.scrollView.observe(\.contentSize, options: [.new]) { [parent] scrollView, _ in
-                let h = scrollView.contentSize.height
-                guard h > 10, abs(parent.height - h) > 1 else { return }
-                DispatchQueue.main.async { parent.height = h }
+        func userContentController(_ ucc: WKUserContentController, didReceive message: WKScriptMessage) {
+            switch message.name {
+            case "imgClick":
+                if let url = message.body as? String, !url.isEmpty { parent.onImageTap?(url) }
+            case "bodySize":
+                guard let value = message.body as? NSNumber else { return }
+                let height = max(1, CGFloat(value.doubleValue))
+                guard height.isFinite, abs(parent.height - height) > 1 else { return }
+                parent.height = height
+            default:
+                break
             }
         }
     }

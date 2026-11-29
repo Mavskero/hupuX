@@ -26,7 +26,7 @@ struct MessageView: View {
         .background(Theme.appBg)
         .navigationTitle("消息")
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar(.hidden, for: .tabBar)
+        .detailTabBarVisibility()
         .task { if items.isEmpty { await reload() } }
     }
 
@@ -129,6 +129,7 @@ struct MessageView: View {
             items = page.items
             hasMore = page.hasNextPage
             pageStr = page.nextPageStr
+            Task { await Session.shared.refreshUnreadCount() }
         } catch {}
         loading = false
     }
