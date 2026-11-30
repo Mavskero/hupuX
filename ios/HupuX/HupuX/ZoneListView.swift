@@ -75,7 +75,7 @@ struct ZoneListView: View {
                 .padding(.horizontal, 14)
                 .padding(.vertical, 10)
             }
-            .scrollPosition(id: $visibleCategory)
+            .scrollPosition(id: $visibleCategory, anchor: .top)
         }
     }
 

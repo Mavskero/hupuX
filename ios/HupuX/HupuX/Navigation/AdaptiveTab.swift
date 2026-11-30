@@ -23,6 +23,7 @@ nonisolated enum TabLayout: Equatable, Sendable {
 
 extension EnvironmentValues {
     @Entry var tabLayout: TabLayout = .compact
+    @Entry var revealTabList: (() -> Void)? = nil
 }
 
 /// Keeps the same detail stack mounted across the three layouts.
@@ -95,6 +96,7 @@ struct AdaptiveTab<ListContent: View, SidebarContent: View>: View {
             .onChange(of: layout) { old, new in
                 if old == .compact || new == .compact { router.sidebarExpanded = false }
             }
+            .environment(\.revealTabList, layout == .portrait ? revealList : nil)
         }
         .background {
             Color.clear
@@ -102,6 +104,11 @@ struct AdaptiveTab<ListContent: View, SidebarContent: View>: View {
                 .ignoresSafeArea(.keyboard, edges: .bottom)
         }
         .background(Theme.appBg.ignoresSafeArea())
+    }
+
+    private func revealList() {
+        if router.canPop(tab) { router.popToRoot(tab) }
+        if router.sidebarExpanded { toggleSidebar() }
     }
 
     private func toggleSidebar() {
@@ -137,10 +144,11 @@ private struct AppSidebar<Content: View>: View {
                 Image(systemName: "sidebar.left")
                     .font(.title3)
                     .frame(minWidth: 44, minHeight: 44)
+                    .padding(.leading, expanded ? 8 : 0)
+                    .frame(maxWidth: .infinity, alignment: expanded ? .leading : .center)
+                    .contentShape(.rect)
             }
             .accessibilityLabel(expanded ? "收起侧栏" : "展开侧栏")
-            .frame(maxWidth: .infinity, alignment: expanded ? .leading : .center)
-            .padding(.leading, expanded ? 8 : 0)
 
             ScrollView {
                 VStack(spacing: 5) {
@@ -159,16 +167,21 @@ private struct AppSidebar<Content: View>: View {
 }
 
 struct SidebarRow: View {
+    @Environment(\.revealTabList) private var revealTabList
     var title: String
     var icon: String
     var expanded: Bool
-    var selected = false
+    // Command rows leave this nil. Section rows reveal the list when selected.
+    var selected: Bool? = nil
     var count: Int? = nil
     var color: Color? = nil
     var action: () -> Void
 
     var body: some View {
-        Button(action: action) {
+        Button {
+            action()
+            if selected != nil { revealTabList?() }
+        } label: {
             if expanded {
                 HStack(spacing: 10) {
                     rowIcon
@@ -196,11 +209,11 @@ struct SidebarRow: View {
         }
         .accessibilityLabel(title)
         .accessibilityValue(count.map { $0.formatted() } ?? "")
-        .accessibilityAddTraits(selected ? .isSelected : [])
+        .accessibilityAddTraits(selected == true ? .isSelected : [])
     }
 
     private var selection: some View {
-        RoundedRectangle(cornerRadius: 10).fill(.white.opacity(selected ? 0.2 : 0))
+        RoundedRectangle(cornerRadius: 10).fill(.white.opacity(selected == true ? 0.2 : 0))
     }
 
     private var rowIcon: some View {
