@@ -88,14 +88,11 @@ struct PostRow: View {
     }
 
     private func thumb(_ url: String?) -> some View {
-        AsyncImage(url: URL(string: url ?? "")) { phase in
-            switch phase {
-            case .success(let image):
-                image.resizable().scaledToFill()
-            default:
-                Theme.placeholder
+        Theme.placeholder
+            .overlay {
+                AsyncImage(url: URL(string: url ?? "")) { phase in
+                    if let image = phase.image { image.resizable().scaledToFill() }
+                }
             }
-        }
-        .clipped()
     }
 }

@@ -32,6 +32,7 @@ struct HomeView: View {
     @State private var matchFetching = false
     @Environment(\.scenePhase) private var scenePhase
 
+    private let feedInset: CGFloat = 14
     private var bannerPosts: [Post] { Array(posts.filter { !$0.images.isEmpty }.prefix(5)) }
 
     private enum Feed: CaseIterable {
@@ -189,7 +190,10 @@ struct HomeView: View {
         } else {
             ScrollView {
                 if !homeMatches.isEmpty {
-                    TodayScoreStrip(matches: homeMatches).padding(.top, 10)
+                    // The horizontal score strip supplies its own card insets.
+                    TodayScoreStrip(matches: homeMatches)
+                        .padding(.horizontal, -feedInset)
+                        .padding(.top, 10)
                 }
                 HomeBanner(posts: bannerPosts)
                 LazyVGrid(columns: columns, spacing: 10) {
@@ -201,8 +205,10 @@ struct HomeView: View {
                     }
                 }
                 .scrollTargetLayout()
-                .padding(.horizontal, 14).padding(.vertical, 10)
+                .padding(.vertical, 10)
             }
+            // Include the inset in the scroll view's coordinates when restoring a post.
+            .contentMargins(.horizontal, feedInset, for: .scrollContent)
             .scrollPosition(id: $recommendPosition)
             .refreshable { await load() }
         }
@@ -239,8 +245,9 @@ struct HomeView: View {
                     }
                 }
                 .scrollTargetLayout()
-                .padding(.horizontal, 14).padding(.vertical, 10)
+                .padding(.vertical, 10)
             }
+            .contentMargins(.horizontal, feedInset, for: .scrollContent)
             .scrollPosition(id: $followedPosition)
             .refreshable { await loadFollowed() }
         }
@@ -260,8 +267,9 @@ struct HomeView: View {
                     }
                 }
                 .scrollTargetLayout()
-                .padding(.horizontal, 14).padding(.vertical, 10)
+                .padding(.vertical, 10)
             }
+            .contentMargins(.horizontal, feedInset, for: .scrollContent)
             .scrollPosition(id: $hotPosition)
             .refreshable { await loadHot() }
         }
@@ -369,7 +377,6 @@ private struct HomeBanner: View {
                 }
                 .clipShape(.rect(cornerRadius: 16))
                 .frame(maxWidth: .infinity)
-                .padding(.horizontal, 14)
                 .padding(.top, 10)
         }
     }
