@@ -10,6 +10,8 @@ final class AppRouter {
     var sidebarExpanded = false
     var followedZonesVersion = 0
     private var paths = Dictionary(uniqueKeysWithValues: AppTab.allCases.map { ($0, NavigationPath()) })
+    /// The list item whose detail is at the bottom of each tab's stack, for highlighting in the split list.
+    private(set) var selection: [AppTab: AnyHashable] = [:]
 
     var canPop: Bool { canPop(selectedTab) }
 
@@ -22,6 +24,7 @@ final class AppRouter {
             self.paths[tab, default: NavigationPath()]
         } set: { path in
             self.paths[tab] = path
+            if path.isEmpty { self.selection[tab] = nil }
         }
     }
 
@@ -33,14 +36,17 @@ final class AppRouter {
         var path = NavigationPath()
         path.append(route)
         paths[selectedTab] = path
+        selection[selectedTab] = AnyHashable(route)
     }
 
     func pop() {
         guard canPop else { return }
         paths[selectedTab]?.removeLast()
+        if paths[selectedTab]?.isEmpty ?? true { selection[selectedTab] = nil }
     }
 
     func popToRoot(_ tab: AppTab) {
         paths[tab] = NavigationPath()
+        selection[tab] = nil
     }
 }

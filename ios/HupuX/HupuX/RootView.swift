@@ -40,12 +40,13 @@ struct RootView: View {
         }
     }
 
+    /// Only inner portrait puts the status items over the red header. On the outer screen they sit in the
+    /// system strip, which the tab content does not extend under, so they need the default dark style there.
     private var statusOnBrand: Bool {
-        guard !router.canPop, layout != .split else { return false }
+        guard !router.canPop, layout == .portrait else { return false }
         switch router.selectedTab {
-        case .home: return true
-        case .discover, .score, .search: return layout == .portrait
-        case .profile: return layout == .portrait && session.isLoggedIn
+        case .home, .discover, .score, .search: return true
+        case .profile: return session.isLoggedIn
         }
     }
 }

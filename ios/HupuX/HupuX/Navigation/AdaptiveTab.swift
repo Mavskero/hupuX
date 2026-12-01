@@ -72,9 +72,10 @@ struct AdaptiveTab<ListContent: View, SidebarContent: View>: View {
                         }
                     }
                     .toolbarVisibility(.hidden, for: .navigationBar)
+                    // The portrait drawer is modal, so the floating tab bar steps aside while it is open.
+                    .toolbarVisibility(layout == .portrait && router.sidebarExpanded ? .hidden : .automatic, for: .tabBar)
                     .hupuDestinations()
                 }
-                .environment(\.tabLayout, layout)
             }
             .overlay(alignment: .leading) {
                 if layout == .portrait && router.sidebarExpanded {
@@ -97,6 +98,7 @@ struct AdaptiveTab<ListContent: View, SidebarContent: View>: View {
                 if old == .compact || new == .compact { router.sidebarExpanded = false }
             }
             .environment(\.revealTabList, layout == .portrait ? revealList : nil)
+            .environment(\.tabLayout, layout)
         }
         .background {
             Color.clear
@@ -120,7 +122,10 @@ struct AdaptiveTab<ListContent: View, SidebarContent: View>: View {
 
 struct TabRouteLink<Route: Hashable, Label: View>: View {
     @Environment(AppRouter.self) private var router
+    @Environment(\.tabLayout) private var layout
     let value: Route
+    /// Off for secondary entry points, such as the carousel, that repeat an item already in the list.
+    var highlightsSelection = true
     @ViewBuilder var label: () -> Label
 
     var body: some View {
@@ -128,8 +133,20 @@ struct TabRouteLink<Route: Hashable, Label: View>: View {
             router.show(value)
         } label: {
             label()
+                .overlay {
+                    if isSelected {
+                        RoundedRectangle(cornerRadius: 14, style: .continuous)
+                            .strokeBorder(Theme.red, lineWidth: 2)
+                    }
+                }
         }
         .buttonStyle(.plain)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+
+    /// Only the split layout shows the list and the detail side by side.
+    private var isSelected: Bool {
+        highlightsSelection && layout == .split && router.selection[router.selectedTab] == AnyHashable(value)
     }
 }
 

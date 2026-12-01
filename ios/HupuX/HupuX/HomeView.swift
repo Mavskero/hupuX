@@ -358,17 +358,20 @@ struct HomeView: View {
 }
 
 private struct HomeBanner: View {
+    @Environment(\.tabLayout) private var layout
     let posts: [Post]
 
     var body: some View {
         if !posts.isEmpty {
+            // Portrait spans the two-column grid, so it uses a wider ratio to keep the height in check.
+            let wide = layout == .portrait
             Color.clear
-                .aspectRatio(16.0 / 9.0, contentMode: .fit)
-                .frame(maxWidth: 500)
+                .aspectRatio(wide ? 2.4 : 16.0 / 9.0, contentMode: .fit)
+                .frame(maxWidth: wide ? .infinity : 500)
                 .overlay {
                     TabView {
                         ForEach(posts, id: \.tid) { post in
-                            TabRouteLink(value: PostRoute(tid: post.tid)) {
+                            TabRouteLink(value: PostRoute(tid: post.tid), highlightsSelection: false) {
                                 page(post)
                             }
                         }
