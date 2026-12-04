@@ -138,9 +138,10 @@ struct ProfileView: View {
     }
 
     private func profileContent(_ p: UserProfile, layout: TabLayout) -> some View {
-        ScrollView {
+        let detailOpen = layout == .split && router.hasDetail(.profile)
+        return ScrollView {
             VStack(spacing: 12) {
-                header(p, isSplit: layout == .split).id("profile")
+                header(p, safeAreaEdges: layout.headerSafeAreaEdges(detailOpen: detailOpen)).id("profile")
                 statsCard(p).id("stats")
                 if layout == .compact { entriesCard(p).id("entries") }
                 Button("退出登录") { logout() }
@@ -155,7 +156,7 @@ struct ProfileView: View {
         .scrollPosition(id: $scrollPosition)
     }
 
-    private func header(_ p: UserProfile, isSplit: Bool) -> some View {
+    private func header(_ p: UserProfile, safeAreaEdges: Edge.Set) -> some View {
         VStack {
             Spacer(minLength: 0)
             HStack(spacing: 12) {
@@ -199,7 +200,7 @@ struct ProfileView: View {
         .frame(height: 140)
         .background(
             LinearGradient(colors: Theme.headerColors, startPoint: .top, endPoint: .bottom),
-            ignoresSafeAreaEdges: isSplit ? .top : [.top, .horizontal]
+            ignoresSafeAreaEdges: safeAreaEdges
         )
     }
 

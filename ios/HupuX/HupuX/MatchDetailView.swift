@@ -1158,7 +1158,7 @@ struct MatchDetailView: View {
         .overlay(alignment: .bottom) { Divider().opacity(0.5) }
 
         if p.hasScorePage {
-            NavigationLink(value: ScoreRoute.item(bizType: p.scoreBizType, bizNo: p.scoreBizNo)) {
+            NavigationLink(value: ScoreRoute.item(bizType: p.scoreBizType, bizNo: p.scoreBizNo).appRoute) {
                 row
             }
             .buttonStyle(.plain)
@@ -1222,7 +1222,7 @@ struct MatchDetailView: View {
                         if item.bizNo.isEmpty {
                             MatchScoredItemCard(item: item)
                         } else {
-                            NavigationLink(value: ScoreRoute.item(bizType: item.bizType, bizNo: item.bizNo)) {
+                            NavigationLink(value: ScoreRoute.item(bizType: item.bizType, bizNo: item.bizNo).appRoute) {
                                 MatchScoredItemCard(item: item)
                             }
                             .buttonStyle(.plain)

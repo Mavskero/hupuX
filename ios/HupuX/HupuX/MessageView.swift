@@ -115,7 +115,7 @@ struct MessageView: View {
         .clipShape(RoundedRectangle(cornerRadius: 12))
 
         if item.tid > 0 {
-            NavigationLink(value: PostRoute(tid: String(item.tid))) { card }.buttonStyle(.plain)
+            NavigationLink(value: PostRoute(tid: String(item.tid)).appRoute) { card }.buttonStyle(.plain)
         } else {
             card
         }

@@ -44,7 +44,13 @@ struct RootView: View {
 
     /// What Android-style Back does at the root depends on these.
     private var edgeBackState: [AnyHashable] {
-        [router.selectedTab, layout == .split, layout == .portrait && router.sidebarExpanded, router.canPop]
+        [
+            router.selectedTab,
+            layout == .split,
+            layout == .portrait && router.sidebarExpanded,
+            router.hasDetail(router.selectedTab),
+            router.canPop
+        ]
     }
 
     private func updateEdgeBackRoot() {
@@ -62,8 +68,8 @@ struct RootView: View {
             withAnimation(.easeInOut(duration: 0.22)) { router.sidebarExpanded = false }
         } : nil
         let tab = router.selectedTab
-        EdgeBackRoot.closeDetail = layout == .split && router.canPop ? {
-            withAnimation(.easeInOut(duration: 0.25)) { router.popToRoot(tab) }
+        EdgeBackRoot.closeDetail = layout == .split && router.hasDetail(tab) ? {
+            withAnimation(.easeInOut(duration: 0.24)) { router.closeDetail(tab) }
         } : nil
     }
 

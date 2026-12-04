@@ -23,7 +23,7 @@ struct UserThreadListView: View {
     var body: some View {
         listScaffold(title: embedded ? nil : "发帖记录", isEmpty: items.isEmpty, loading: loading) {
             ForEach(Array(items.enumerated()), id: \.offset) { idx, item in
-                NavigationLink(value: PostRoute(tid: String(item.tid))) {
+                NavigationLink(value: PostRoute(tid: String(item.tid)).appRoute) {
                     threadRow(title: item.title, topic: item.topicName,
                               replies: item.replies, lights: item.lights)
                 }
@@ -68,7 +68,7 @@ struct UserReplyListView: View {
     var body: some View {
         listScaffold(title: embedded ? nil : "回复记录", isEmpty: items.isEmpty, loading: loading) {
             ForEach(Array(items.enumerated()), id: \.offset) { idx, item in
-                NavigationLink(value: PostRoute(tid: String(item.tid))) {
+                NavigationLink(value: PostRoute(tid: String(item.tid)).appRoute) {
                     VStack(alignment: .leading, spacing: 6) {
                         if !item.threadTitle.isEmpty {
                             Text(item.threadTitle)
@@ -126,7 +126,7 @@ struct UserRecommendListView: View {
     var body: some View {
         listScaffold(title: "推荐记录", isEmpty: items.isEmpty, loading: loading) {
             ForEach(Array(items.enumerated()), id: \.offset) { idx, item in
-                NavigationLink(value: PostRoute(tid: String(item.tid))) {
+                NavigationLink(value: PostRoute(tid: String(item.tid)).appRoute) {
                     threadRow(title: item.title, topic: item.topicName,
                               replies: item.replies, lights: item.lights)
                 }
@@ -174,7 +174,7 @@ struct UserFavoriteListView: View {
     var body: some View {
         listScaffold(title: "我的收藏", isEmpty: items.isEmpty, loading: loading) {
             ForEach(Array(items.enumerated()), id: \.offset) { idx, item in
-                NavigationLink(value: PostRoute(tid: String(item.tid))) {
+                NavigationLink(value: PostRoute(tid: String(item.tid)).appRoute) {
                     threadRow(title: item.title, topic: item.topicName,
                               replies: item.replies, lights: item.lights)
                 }
@@ -183,7 +183,7 @@ struct UserFavoriteListView: View {
             }
             if loadingMore { ProgressView().padding() }
         }
-        .refreshable { await load(reset: true) }
+        .hupuRefreshable { await load(reset: true) }
         .task { if items.isEmpty { await load(reset: true) } }
     }
 

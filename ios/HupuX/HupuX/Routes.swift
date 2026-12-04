@@ -11,7 +11,6 @@ import Shared
 struct PostRoute: Hashable { let tid: String }
 struct ZoneRoute: Hashable { let topicId: Int32; let name: String }
 struct TopicRoute: Hashable { let tagId: Int64; let name: String }
-
 struct SettingsRoute: Hashable {}
 
 struct SubRepliesRoute: Hashable {
@@ -46,39 +45,107 @@ enum ProfileRoute: Hashable {
     case messages                 // 消息中心
 }
 
-extension View {
-    /// 注册全局导航目标。各页链接用 NavigationLink(value:) 触发。
-    func hupuDestinations() -> some View {
-        self
-            .navigationDestination(for: PostRoute.self) { PostDetailView(tid: $0.tid) }
-            .navigationDestination(for: ZoneRoute.self) { ZoneDetailView(topicId: $0.topicId, name: $0.name) }
-            .navigationDestination(for: TopicRoute.self) { TopicDetailView(tagId: $0.tagId, name: $0.name) }
-            .navigationDestination(for: SettingsRoute.self) { _ in SettingsView() }
-            .navigationDestination(for: SubRepliesRoute.self) { SubRepliesView(route: $0) }
-            .navigationDestination(for: ProfileRoute.self) { route in
-                switch route {
-                case .threads(let uid):    UserThreadListView(uid: uid)
-                case .replies(let uid):    UserReplyListView(uid: uid)
-                case .recommends(let uid): UserRecommendListView(uid: uid)
-                case .favorites:           UserFavoriteListView()
-                case .userSpace(let uid):  UserSpaceView(uid: uid)
-                case .messages:            MessageView()
-                }
-            }
-            .navigationDestination(for: ScoreRoute.self) { route in
-                switch route {
-                case .match(let payload): MatchDetailView(payload: payload)
-                case .board(let t, let n): ScoreBoardView(bizType: t, bizNo: n)
-                case .item(let t, let n):  ScoreItemView(bizType: t, bizNo: n)
-                }
-            }
+/// 统一强类型路由：支持内屏主栏（专区/话题）与右侧阅读栏（帖子/比赛/设置等）分离与跨布局无损切换。
+enum AppRoute: Hashable {
+    case post(PostRoute)
+    case zone(ZoneRoute)
+    case topic(TopicRoute)
+    case settings(SettingsRoute)
+    case subReplies(SubRepliesRoute)
+    case profile(ProfileRoute)
+    case score(ScoreRoute)
+
+    /// 列表型容器路由（如专区、话题）：在 Duo 内屏模式下先占满主栏不分屏，点开内部帖子/比赛时再展开右侧阅读区。
+    var isPrimaryContainer: Bool {
+        switch self {
+        case .zone, .topic:
+            return true
+        case .post, .settings, .subReplies, .profile, .score:
+            return false
+        }
+    }
+
+    /// 左侧列表用于高亮当前打开条目的顶层详情路由。
+    var isListSelectableDetail: Bool {
+        switch self {
+        case .post, .score(.match), .profile, .settings:
+            return true
+        case .zone, .topic, .subReplies, .score(.board), .score(.item):
+            return false
+        }
     }
 }
 
-/// 各 Tab 顶部的红色渐变标题栏（会延伸到状态栏下）。
+protocol AppRoutable: Hashable {
+    var appRoute: AppRoute { get }
+}
+
+extension AppRoute: AppRoutable { var appRoute: AppRoute { self } }
+extension PostRoute: AppRoutable { var appRoute: AppRoute { .post(self) } }
+extension ZoneRoute: AppRoutable { var appRoute: AppRoute { .zone(self) } }
+extension TopicRoute: AppRoutable { var appRoute: AppRoute { .topic(self) } }
+extension SettingsRoute: AppRoutable { var appRoute: AppRoute { .settings(self) } }
+extension SubRepliesRoute: AppRoutable { var appRoute: AppRoute { .subReplies(self) } }
+extension ProfileRoute: AppRoutable { var appRoute: AppRoute { .profile(self) } }
+extension ScoreRoute: AppRoutable { var appRoute: AppRoute { .score(self) } }
+
+struct AppRouteView: View {
+    let route: AppRoute
+
+    var body: some View {
+        switch route {
+        case .post(let r):
+            PostDetailView(tid: r.tid)
+                .id(r.tid)
+        case .zone(let r):
+            ZoneDetailView(topicId: r.topicId, name: r.name)
+                .id(r.topicId)
+        case .topic(let r):
+            TopicDetailView(tagId: r.tagId, name: r.name)
+                .id(r.tagId)
+        case .settings:
+            SettingsView()
+        case .subReplies(let r):
+            SubRepliesView(route: r)
+                .id("\(r.tid)|\(r.parentPid)")
+        case .profile(let r):
+            switch r {
+            case .threads(let uid):    UserThreadListView(uid: uid)
+            case .replies(let uid):    UserReplyListView(uid: uid)
+            case .recommends(let uid): UserRecommendListView(uid: uid)
+            case .favorites:           UserFavoriteListView()
+            case .userSpace(let uid):  UserSpaceView(uid: uid)
+            case .messages:            MessageView()
+            }
+        case .score(let r):
+            switch r {
+            case .match(let payload): MatchDetailView(payload: payload).id(payload.matchId)
+            case .board(let t, let n): ScoreBoardView(bizType: t, bizNo: n)
+            case .item(let t, let n):  ScoreItemView(bizType: t, bizNo: n)
+            }
+        }
+    }
+}
+
+extension View {
+    /// 注册全局导航目标。各页链接用 NavigationLink(value: AppRoute) 或 TabRouteLink 触发。
+    func hupuDestinations() -> some View {
+        self
+            .navigationDestination(for: AppRoute.self) { AppRouteView(route: $0) }
+            .navigationDestination(for: PostRoute.self) { PostDetailView(tid: $0.tid).id($0.tid) }
+            .navigationDestination(for: ZoneRoute.self) { ZoneDetailView(topicId: $0.topicId, name: $0.name).id($0.topicId) }
+            .navigationDestination(for: TopicRoute.self) { TopicDetailView(tagId: $0.tagId, name: $0.name).id($0.tagId) }
+            .navigationDestination(for: SettingsRoute.self) { _ in SettingsView() }
+            .navigationDestination(for: SubRepliesRoute.self) { SubRepliesView(route: $0) }
+            .navigationDestination(for: ProfileRoute.self) { AppRouteView(route: .profile($0)) }
+            .navigationDestination(for: ScoreRoute.self) { AppRouteView(route: .score($0)) }
+    }
+}
+
+/// 各 Tab 顶部的红色渐变标题栏（会延伸到状态栏/系统侧栏下）。
 struct RedTitleBar<Trailing: View>: View {
     let title: String
-    let fillsHorizontalSafeArea: Bool
+    let safeAreaEdges: Edge.Set
     @ViewBuilder var trailing: () -> Trailing
 
     init(
@@ -87,7 +154,17 @@ struct RedTitleBar<Trailing: View>: View {
         @ViewBuilder trailing: @escaping () -> Trailing = { EmptyView() }
     ) {
         self.title = title
-        self.fillsHorizontalSafeArea = fillsHorizontalSafeArea
+        self.safeAreaEdges = fillsHorizontalSafeArea ? [.top, .horizontal] : .top
+        self.trailing = trailing
+    }
+
+    init(
+        _ title: String,
+        safeAreaEdges: Edge.Set,
+        @ViewBuilder trailing: @escaping () -> Trailing = { EmptyView() }
+    ) {
+        self.title = title
+        self.safeAreaEdges = safeAreaEdges
         self.trailing = trailing
     }
 
@@ -105,15 +182,15 @@ struct RedTitleBar<Trailing: View>: View {
         .frame(maxWidth: .infinity)
         .background(
             LinearGradient(colors: Theme.headerColors, startPoint: .top, endPoint: .bottom),
-            ignoresSafeAreaEdges: fillsHorizontalSafeArea ? [.top, .horizontal] : .top
+            ignoresSafeAreaEdges: safeAreaEdges
         )
     }
 }
 
 extension Color {
-    /// 解析 "#EA0E20" 这类颜色串，失败返回 nil。
+    /// 解析 "#EA0E20" 或 "1D3FE0" 这类颜色串，失败返回 nil。
     init?(hexString: String) {
-        var s = hexString.trimmingCharacters(in: .whitespaces)
+        var s = hexString.trimmingCharacters(in: .whitespacesAndNewlines)
         if s.hasPrefix("#") { s.removeFirst() }
         guard s.count == 6, let v = UInt32(s, radix: 16) else { return nil }
         self.init(hex: v)

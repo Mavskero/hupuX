@@ -19,6 +19,7 @@ enum ScoreRoute: Hashable {
 
 struct ScoreView: View {
     @Environment(AppRouter.self) private var router
+    @Environment(\.isSplitDetailOpen) private var isSplitDetailOpen
     @State private var tabSettings = ScoreTabSettings.shared
     @State private var tag: MatchTag = ScoreTabSettings.shared.visibleTags.first ?? .nba
     @State private var schedulePosition: String?
@@ -31,8 +32,9 @@ struct ScoreView: View {
 
     var body: some View {
         AdaptiveTab(tab: .score, prompt: "选择一场比赛", symbol: "star") { layout in
+            let detailOpen = layout == .split && router.hasDetail(.score)
             VStack(spacing: 0) {
-                RedTitleBar("评分", fillsHorizontalSafeArea: layout != .split) {
+                RedTitleBar("评分", safeAreaEdges: layout.headerSafeAreaEdges(detailOpen: detailOpen)) {
                     if layout == .compact {
                         Button { router.show(SettingsRoute()) } label: {
                             Image(systemName: "slider.horizontal.3")
@@ -43,7 +45,7 @@ struct ScoreView: View {
                     }
                 }
                 if layout == .compact { tagBar }
-                content(columns: layout.feedColumns)
+                content(columns: layout.feedColumns(detailOpen: detailOpen))
             }
             .background(Theme.appBg)
         } sidebar: { expanded in
@@ -144,7 +146,7 @@ struct ScoreView: View {
             .padding(.vertical, 12)
         }
         .scrollPosition(id: $schedulePosition, anchor: .top)
-        .refreshable { await load(tag) }
+        .hupuRefreshable { await load(tag) }
         .id(tag)
     }
 
@@ -292,7 +294,7 @@ struct ScoreBoardView: View {
                             if item.bizNo.isEmpty {
                                 ScoredItemRow(item: item)
                             } else {
-                                NavigationLink(value: ScoreRoute.item(bizType: item.bizType, bizNo: item.bizNo)) {
+                                NavigationLink(value: ScoreRoute.item(bizType: item.bizType, bizNo: item.bizNo).appRoute) {
                                     ScoredItemRow(item: item)
                                 }
                                 .buttonStyle(.plain)

@@ -3,8 +3,8 @@
 //  HupuX
 //
 //  首页：红色渐变顶栏 + 推荐/热榜/关注 tab。
-//  推荐流接入虎扑官方移动端推荐机制（buffer/hotList）：下拉刷新插入新推荐并提示「为你推荐 N 条新内容」，
-//  上拉无限加载更多，支持亮评预览与视频卡片；顶部「今日比分」横条支持点击反查赛程进入完整比赛详情页。
+//  推荐流默认接入虎扑官方移动端推荐机制（buffer/hotList），也支持用户自定义推荐涉及的专区；
+//  下拉刷新支持自定义触发距离，顶部「今日比分」横条支持点击反查赛程进入完整比赛详情页。
 //
 
 import SwiftUI
@@ -12,7 +12,11 @@ import Shared
 
 struct HomeView: View {
     @Environment(AppRouter.self) private var router
+    @State private var recommendZones = HomeRecommendZonesStore.shared
+    @State private var showRecommendZonePicker = false
+
     @State private var posts: [Post] = []
+    @State private var customZoneCursors: [Int32: String] = [:]
     @State private var loading = false
     @State private var loadingMore = false
     @State private var hasMoreRecommend = true
@@ -63,9 +67,10 @@ struct HomeView: View {
 
     var body: some View {
         AdaptiveTab(tab: .home, prompt: "选择一篇帖子", symbol: "doc.text") { layout in
+            let detailOpen = layout == .split && router.hasDetail(.home)
             VStack(spacing: 0) {
-                header(layout: layout)
-                content(columns: layout.feedColumns)
+                header(layout: layout, detailOpen: detailOpen)
+                content(columns: layout.feedColumns(detailOpen: detailOpen))
             }
             .background(Theme.appBg)
         } sidebar: { expanded in
@@ -77,9 +82,10 @@ struct HomeView: View {
             if !followedZones.isEmpty {
                 Divider().overlay(.white.opacity(0.3)).padding(.vertical, 5)
                 ForEach(followedZones, id: \.topicId) { zone in
-                    SidebarRow(title: zone.topicName, icon: "rectangle.grid.1x2", expanded: expanded,
-                               color: [.indigo, .orange, .teal][Int(zone.topicId.magnitude) % 3]) {
-                        router.show(ZoneRoute(topicId: zone.topicId, name: zone.topicName))
+                    SidebarRow(title: zone.topicName, expanded: expanded, resetsStack: false) {
+                        router.show(ZoneRoute(topicId: zone.topicId, name: zone.topicName), on: .home)
+                    } iconView: {
+                        SidebarZoneLogo(url: zone.topicLogo, fallbackName: zone.topicName, size: 24)
                     }
                 }
             }
@@ -91,12 +97,22 @@ struct HomeView: View {
                 router.show(SettingsRoute())
             }
         }
+        .sheet(isPresented: $showRecommendZonePicker) {
+            ZonePickerSheet(mode: .homeRecommend)
+        }
         .task { if posts.isEmpty { await loadInitialRecommend() } }
         .task { await refreshHomeMatches() }
         .task(id: router.followedZonesVersion) {
             await refreshFollowedZones()
             followedLoaded = false
             if selectedFeed == .followed { await loadFollowed() }
+        }
+        .onChange(of: recommendZones.signature) {
+            posts = []
+            customZoneCursors = [:]
+            recommendPosition = nil
+            hasMoreRecommend = true
+            Task { await loadInitialRecommend() }
         }
         .onChange(of: scenePhase) {
             if scenePhase == .active { Task { await refreshHomeMatches() } }
@@ -145,7 +161,7 @@ struct HomeView: View {
 
     // MARK: 顶栏
 
-    private func header(layout: TabLayout) -> some View {
+    private func header(layout: TabLayout, detailOpen: Bool) -> some View {
         VStack(spacing: 12) {
             HStack(spacing: 12) {
                 // The official 虎扑 JR wordmark, white on the red header.
@@ -156,6 +172,18 @@ struct HomeView: View {
                     .accessibilityLabel("虎扑")
                     .accessibilityAddTraits(.isHeader)
                 Spacer()
+                if selectedFeed == .recommended {
+                    Button {
+                        showRecommendZonePicker = true
+                    } label: {
+                        Image(systemName: recommendZones.isCustom
+                              ? "line.3.horizontal.decrease.circle.fill"
+                              : "line.3.horizontal.decrease.circle")
+                            .font(.system(size: 19, weight: .semibold))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("选择推荐专区")
+                }
                 if selectedFeed == .recommended && !posts.isEmpty {
                     Button {
                         Task { await refreshRecommend() }
@@ -197,7 +225,7 @@ struct HomeView: View {
         .frame(maxWidth: .infinity)
         .background(
             LinearGradient(colors: Theme.headerColors, startPoint: .top, endPoint: .bottom),
-            ignoresSafeAreaEdges: layout == .split ? .top : [.top, .horizontal]
+            ignoresSafeAreaEdges: layout.headerSafeAreaEdges(detailOpen: detailOpen)
         )
     }
 
@@ -229,9 +257,73 @@ struct HomeView: View {
         }
     }
 
+    private var recommendZoneBar: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 7) {
+                Button {
+                    showRecommendZonePicker = true
+                } label: {
+                    HStack(spacing: 5) {
+                        Image(systemName: "slider.horizontal.3")
+                            .font(.system(size: 11, weight: .semibold))
+                        Text(recommendZones.isCustom
+                             ? "推荐专区 (\(recommendZones.zones.count))"
+                             : "推荐范围：全站")
+                            .font(.system(size: 12, weight: .semibold))
+                    }
+                    .foregroundStyle(recommendZones.isCustom ? .white : Theme.textSecondary)
+                    .padding(.horizontal, 11)
+                    .padding(.vertical, 6)
+                    .background(recommendZones.isCustom ? Theme.red : Theme.cardBg, in: Capsule())
+                }
+                .buttonStyle(.plain)
+
+                if recommendZones.isCustom {
+                    ForEach(recommendZones.zones) { zone in
+                        Button {
+                            router.show(ZoneRoute(topicId: zone.topicId, name: zone.topicName), on: .home)
+                        } label: {
+                            HStack(spacing: 5) {
+                                ZoneLogoView(url: zone.topicLogo, size: 16, cornerRadius: 4)
+                                Text(zone.topicName)
+                                    .font(.system(size: 12, weight: .medium))
+                                    .foregroundStyle(Theme.textPrimary)
+                                    .lineLimit(1)
+                            }
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 6)
+                            .background(Theme.cardBg, in: Capsule())
+                        }
+                        .buttonStyle(.plain)
+                    }
+
+                    Button {
+                        recommendZones.resetToAll()
+                    } label: {
+                        Text("恢复全站")
+                            .font(.system(size: 12))
+                            .foregroundStyle(Theme.textTertiary)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 6)
+                            .background(Theme.cardBg, in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(.horizontal, feedInset)
+            .padding(.top, 10)
+        }
+        .frame(height: 44)
+        .padding(.horizontal, -feedInset)
+    }
+
     @ViewBuilder private func recommendFeed(columns: [GridItem]) -> some View {
         if loading && posts.isEmpty {
-            ProgressView("加载推荐中…").frame(maxWidth: .infinity, maxHeight: .infinity)
+            VStack(spacing: 0) {
+                recommendZoneBar
+                    .padding(.horizontal, feedInset)
+                ProgressView("加载推荐中…").frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
         } else if let errorText, posts.isEmpty {
             VStack(spacing: 12) {
                 Text("加载失败").font(.headline).foregroundStyle(Theme.textPrimary)
@@ -252,6 +344,7 @@ struct HomeView: View {
                         .padding(.top, 10)
                         .transition(.move(edge: .top).combined(with: .opacity))
                 }
+                recommendZoneBar
                 if !homeMatches.isEmpty {
                     // The horizontal score strip supplies its own card insets.
                     TodayScoreStrip(
@@ -270,7 +363,6 @@ struct HomeView: View {
                         TabRouteLink(value: PostRoute(tid: post.tid)) {
                             PostRow(post: post)
                         }
-                        .buttonStyle(.plain)
                         .id(post.tid)
                         .onAppear {
                             if hasMoreRecommend && idx >= posts.count - 4 {
@@ -317,7 +409,7 @@ struct HomeView: View {
             // Include the inset in the scroll view's coordinates when restoring a post.
             .contentMargins(.horizontal, feedInset, for: .scrollContent)
             .scrollPosition(id: $recommendPosition)
-            .refreshable {
+            .hupuRefreshable {
                 await refreshRecommend()
                 await refreshHomeMatches(force: true)
             }
@@ -364,7 +456,6 @@ struct HomeView: View {
                 LazyVGrid(columns: columns, spacing: 10) {
                     ForEach(followedPosts, id: \.tid) { post in
                         TabRouteLink(value: PostRoute(tid: post.tid)) { PostRow(post: post) }
-                            .buttonStyle(.plain)
                     }
                 }
                 .scrollTargetLayout()
@@ -372,7 +463,7 @@ struct HomeView: View {
             }
             .contentMargins(.horizontal, feedInset, for: .scrollContent)
             .scrollPosition(id: $followedPosition)
-            .refreshable { await loadFollowed() }
+            .hupuRefreshable { await loadFollowed() }
         }
     }
 
@@ -386,7 +477,6 @@ struct HomeView: View {
                         TabRouteLink(value: TopicRoute(tagId: item.tagId, name: item.tagName)) {
                             hotRow(item)
                         }
-                        .buttonStyle(.plain)
                     }
                 }
                 .scrollTargetLayout()
@@ -394,7 +484,7 @@ struct HomeView: View {
             }
             .contentMargins(.horizontal, feedInset, for: .scrollContent)
             .scrollPosition(id: $hotPosition)
-            .refreshable { await loadHot() }
+            .hupuRefreshable { await loadHot() }
         }
     }
 
@@ -438,53 +528,76 @@ struct HomeView: View {
         return "\(heat)"
     }
 
-    // MARK: 移动端推荐流加载（首次 / 下拉刷新 / 上拉无限加载）
+    // MARK: 推荐流加载（全站官方推荐 / 自定义多专区混排）
 
     private func loadInitialRecommend() async {
         guard !loading else { return }
         loading = true
         errorText = nil
-        do {
-            let batch = try await Deps.shared.homeRepository.getMobileRecommend(
-                clientId: Deps.shared.cookieStorage.mobileClientId,
-                cookie: Deps.shared.cookieStorage.effectiveCookie,
-                batches: 3,
-                allowFallback: true
-            )
-            posts = batch.posts.unique(by: \.tid)
-            hasMoreRecommend = batch.hasMore
-        } catch {
-            errorText = error.localizedDescription
+        if recommendZones.isCustom {
+            let result = await fetchCustomZoneRecommend(reset: true)
+            posts = result.posts
+            hasMoreRecommend = result.hasMore
+            if posts.isEmpty { errorText = "所选专区暂时没有可加载的帖子" }
+        } else {
+            do {
+                let batch = try await Deps.shared.homeRepository.getMobileRecommend(
+                    clientId: Deps.shared.cookieStorage.mobileClientId,
+                    cookie: Deps.shared.cookieStorage.effectiveCookie,
+                    batches: 3,
+                    allowFallback: true
+                )
+                posts = batch.posts.unique(by: \.tid)
+                hasMoreRecommend = batch.hasMore
+            } catch {
+                errorText = error.localizedDescription
+            }
         }
         loading = false
     }
 
-    /// 下拉刷新 / 点顶栏刷新：拉取新推荐并插入顶部（对齐虎扑官方 App「为你推荐 N 条新内容」体验）
+    /// 下拉刷新 / 点顶栏刷新
     private func refreshRecommend() async {
         guard !loading else { return }
         loading = true
         errorText = nil
-        do {
-            let batch = try await Deps.shared.homeRepository.getMobileRecommend(
-                clientId: Deps.shared.cookieStorage.mobileClientId,
-                cookie: Deps.shared.cookieStorage.effectiveCookie,
-                batches: 2,
-                allowFallback: posts.isEmpty
-            )
+        if recommendZones.isCustom {
+            let result = await fetchCustomZoneRecommend(reset: true)
             let existing = Set(posts.map(\.tid))
-            let fresh = batch.posts.unique(by: \.tid).filter { !existing.contains($0.tid) }
+            let fresh = result.posts.filter { !existing.contains($0.tid) }
             if !fresh.isEmpty {
                 posts = fresh + posts
                 showRecommendNotice("为你推荐 \(fresh.count) 条新内容")
+            } else if !result.posts.isEmpty {
+                posts = result.posts
+                showRecommendNotice("已刷新所选专区推荐")
             } else if posts.isEmpty {
-                posts = batch.posts.unique(by: \.tid)
-                if !batch.notice.isEmpty { showRecommendNotice(batch.notice) }
-            } else {
-                showRecommendNotice(batch.notice.isEmpty ? "已是最新推荐" : batch.notice)
+                errorText = "所选专区暂时没有可加载的帖子"
             }
-            hasMoreRecommend = batch.hasMore
-        } catch {
-            if posts.isEmpty { errorText = error.localizedDescription }
+            hasMoreRecommend = result.hasMore
+        } else {
+            do {
+                let batch = try await Deps.shared.homeRepository.getMobileRecommend(
+                    clientId: Deps.shared.cookieStorage.mobileClientId,
+                    cookie: Deps.shared.cookieStorage.effectiveCookie,
+                    batches: 2,
+                    allowFallback: posts.isEmpty
+                )
+                let existing = Set(posts.map(\.tid))
+                let fresh = batch.posts.unique(by: \.tid).filter { !existing.contains($0.tid) }
+                if !fresh.isEmpty {
+                    posts = fresh + posts
+                    showRecommendNotice("为你推荐 \(fresh.count) 条新内容")
+                } else if posts.isEmpty {
+                    posts = batch.posts.unique(by: \.tid)
+                    if !batch.notice.isEmpty { showRecommendNotice(batch.notice) }
+                } else {
+                    showRecommendNotice(batch.notice.isEmpty ? "已是最新推荐" : batch.notice)
+                }
+                hasMoreRecommend = batch.hasMore
+            } catch {
+                if posts.isEmpty { errorText = error.localizedDescription }
+            }
         }
         loading = false
     }
@@ -493,7 +606,15 @@ struct HomeView: View {
     private func loadMoreRecommend() async {
         guard !loading && !loadingMore && hasMoreRecommend else { return }
         loadingMore = true
-        if let batch = try? await Deps.shared.homeRepository.getMobileRecommend(
+        if recommendZones.isCustom {
+            let result = await fetchCustomZoneRecommend(reset: false)
+            let existing = Set(posts.map(\.tid))
+            let fresh = result.posts.filter { !existing.contains($0.tid) }
+            if !fresh.isEmpty {
+                posts += fresh
+            }
+            hasMoreRecommend = result.hasMore && !fresh.isEmpty
+        } else if let batch = try? await Deps.shared.homeRepository.getMobileRecommend(
             clientId: Deps.shared.cookieStorage.mobileClientId,
             cookie: Deps.shared.cookieStorage.effectiveCookie,
             batches: 2,
@@ -507,6 +628,105 @@ struct HomeView: View {
             hasMoreRecommend = batch.hasMore && !fresh.isEmpty
         }
         loadingMore = false
+    }
+
+    /// 并发拉取用户自选的推荐专区帖子，按专区交错混排，并融入全站推荐流中命中自选专区的图文/亮评热帖。
+    private func fetchCustomZoneRecommend(reset: Bool) async -> (posts: [Post], hasMore: Bool) {
+        let selected = recommendZones.zones
+        guard !selected.isEmpty else { return ([], false) }
+        if reset { customZoneCursors = [:] }
+
+        let targetZones: [SavedZone] = reset
+            ? selected
+            : selected.filter { customZoneCursors[$0.topicId] != nil }
+        guard !targetZones.isEmpty else { return ([], false) }
+
+        let selectedIds = Set(selected.map(\.topicId))
+        let selectedNames = Set(selected.map(\.topicName))
+
+        // 首次/刷新时顺带拉 1 批官方推荐，过滤出属于自选专区的带图/带亮评热帖
+        async let mobileMatched: [Post] = {
+            guard reset else { return [] }
+            guard let batch = try? await Deps.shared.homeRepository.getMobileRecommend(
+                clientId: Deps.shared.cookieStorage.mobileClientId,
+                cookie: Deps.shared.cookieStorage.effectiveCookie,
+                batches: 1,
+                allowFallback: false
+            ) else { return [] }
+            return batch.posts.filter { p in
+                selectedIds.contains(p.topicId)
+                    || (!p.label.isEmpty && selectedNames.contains(p.label))
+            }
+        }()
+
+        let cursorsSnapshot = customZoneCursors
+        var fetchedByIndex: [Int: [Post]] = [:]
+        var nextCursors = customZoneCursors
+
+        await withTaskGroup(of: (Int, SavedZone, [Post], String?).self) { group in
+            for (idx, zone) in targetZones.enumerated() {
+                let cursor = reset ? nil : cursorsSnapshot[zone.topicId]
+                group.addTask {
+                    guard let page = try? await Deps.shared.zoneRepository.getZonePosts(
+                        topicId: zone.topicId,
+                        cursor: cursor,
+                        sort: .reply
+                    ) else {
+                        return (idx, zone, [], nil)
+                    }
+                    let tagged = page.posts.map { Self.tagPost($0, zone: zone) }
+                    return (idx, zone, tagged, page.nextCursor)
+                }
+            }
+            for await (idx, zone, list, nextCursor) in group {
+                fetchedByIndex[idx] = list
+                if let nextCursor, !nextCursor.isEmpty {
+                    nextCursors[zone.topicId] = nextCursor
+                } else {
+                    nextCursors.removeValue(forKey: zone.topicId)
+                }
+            }
+        }
+        customZoneCursors = nextCursors
+
+        // 轮询交错合并，避免某个大水区完全淹没其它自选专区
+        let orderedBuckets = (0..<targetZones.count).map { fetchedByIndex[$0] ?? [] }
+        let maxLen = orderedBuckets.map(\.count).max() ?? 0
+        var interleaved: [Post] = []
+        interleaved.append(contentsOf: await mobileMatched)
+        for i in 0..<maxLen {
+            for bucket in orderedBuckets where i < bucket.count {
+                interleaved.append(bucket[i])
+            }
+        }
+        let deduped = interleaved.unique(by: \.tid)
+        return (deduped, !nextCursors.isEmpty)
+    }
+
+    private nonisolated static func tagPost(_ post: Post, zone: SavedZone) -> Post {
+        if !post.label.isEmpty && post.topicId != 0 { return post }
+        return Post(
+            tid: post.tid,
+            title: post.title,
+            url: post.url,
+            label: post.label.isEmpty ? zone.topicName : post.label,
+            lights: post.lights,
+            replies: post.replies,
+            type: post.type,
+            images: post.images,
+            isNews: post.isNews,
+            username: post.username,
+            recommendNum: post.recommendNum,
+            time: post.time,
+            isVideo: post.isVideo,
+            isVote: post.isVote,
+            hotReplyAuthor: post.hotReplyAuthor,
+            hotReplyContent: post.hotReplyContent,
+            hotReplyLights: post.hotReplyLights,
+            videoDuration: post.videoDuration,
+            topicId: post.topicId == 0 ? zone.topicId : post.topicId,
+            visits: post.visits
+        )
     }
 
     private func showRecommendNotice(_ text: String) {
@@ -541,7 +761,8 @@ struct HomeView: View {
         for z in followedZones {
             guard !Task.isCancelled else { return }
             if let page = try? await Deps.shared.zoneRepository.getZonePosts(topicId: z.topicId, cursor: nil) {
-                pool += page.posts
+                let saved = SavedZone(followed: z)
+                pool += page.posts.map { Self.tagPost($0, zone: saved) }
             }
         }
         guard !Task.isCancelled else { return }
@@ -552,12 +773,13 @@ struct HomeView: View {
 
 private struct HomeBanner: View {
     @Environment(\.tabLayout) private var layout
+    @Environment(\.isSplitDetailOpen) private var isSplitDetailOpen
     let posts: [Post]
 
     var body: some View {
         if !posts.isEmpty {
-            // Portrait spans the two-column grid, so it uses a wider ratio to keep the height in check.
-            let wide = layout == .portrait
+            // Portrait or unsplit inner landscape spans the two-column grid, so use a wider ratio.
+            let wide = layout == .portrait || (layout == .split && !isSplitDetailOpen)
             Color.clear
                 .aspectRatio(wide ? 2.4 : 16.0 / 9.0, contentMode: .fit)
                 .frame(maxWidth: wide ? .infinity : 500)

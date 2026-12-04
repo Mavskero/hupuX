@@ -7,6 +7,7 @@ import SwiftUI
 import Shared
 
 struct SearchView: View {
+    @Environment(AppRouter.self) private var router
     @AppStorage("recent_searches") private var historyData = Data()
     @State private var scope: Scope = .posts
     @State private var query = ""
@@ -66,9 +67,10 @@ struct SearchView: View {
 
     var body: some View {
         AdaptiveTab(tab: .search, prompt: "选择一条搜索结果", symbol: "magnifyingglass") { layout in
+            let detailOpen = layout == .split && router.hasDetail(.search)
             VStack(spacing: 0) {
-                header(layout: layout)
-                content(columns: layout.feedColumns)
+                header(layout: layout, detailOpen: detailOpen)
+                content(columns: layout.feedColumns(detailOpen: detailOpen))
             }
             .background(Theme.appBg)
         } sidebar: { expanded in
@@ -98,7 +100,7 @@ struct SearchView: View {
         }
     }
 
-    private func header(layout: TabLayout) -> some View {
+    private func header(layout: TabLayout, detailOpen: Bool) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
                 Text("搜索").font(.system(size: 20, weight: .heavy))
@@ -149,7 +151,7 @@ struct SearchView: View {
         .padding(.bottom, 12)
         .background(
             LinearGradient(colors: Theme.headerColors, startPoint: .top, endPoint: .bottom),
-            ignoresSafeAreaEdges: layout == .split ? .top : [.top, .horizontal]
+            ignoresSafeAreaEdges: layout.headerSafeAreaEdges(detailOpen: detailOpen)
         )
     }
 

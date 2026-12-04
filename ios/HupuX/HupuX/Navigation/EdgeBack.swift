@@ -215,8 +215,20 @@ enum EdgeBackPolicy {
         if let closable = top as? EdgeBackClosable { return .close(closable) }
 
         if top === root, let closeDrawer = EdgeBackRoot.closeDrawer { return .action(closeDrawer) }
-        // Split layout: the left edge closes the detail outright.
-        if top === root, let closeDetail = EdgeBackRoot.closeDetail, point.x < window.bounds.midX {
+        // Split layout with an open reading pane:
+        // - left edge closes the reading pane immediately;
+        // - right edge pops to the previous opened post/page inside the reading pane,
+        //   or closes the reading pane when there is no previous post.
+        if top === root, let closeDetail = EdgeBackRoot.closeDetail {
+            let stacks = visibleStacks(in: top)
+            guard stacks.contains(where: EdgeBackSuspension.contains) == false else { return nil }
+            if point.x < window.bounds.midX {
+                return .action(closeDetail)
+            }
+            if let rightStack = stacks.max(by: { frame(of: $0, in: window).maxX < frame(of: $1, in: window).maxX }),
+               canPop(rightStack) {
+                return .pop(rightStack)
+            }
             return .action(closeDetail)
         }
 

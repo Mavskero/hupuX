@@ -2,80 +2,160 @@
 //  ZoneListView.swift
 //  HupuX
 //
-//  发现（专区列表）：热门专区图标网格 + 各分类专区行。对齐安卓 ZoneListScreen。
+//  发现（专区列表）：
+//  - 初始全宽展示，不分屏；进入某专区后仍全宽，点开具体帖子时再展开右侧分栏阅读区；
+//  - 侧边栏默认仅显示「全部专区」，用户可自行固定能看到帖子的具体专区（展示真实专区 Logo）。
 //
 
 import SwiftUI
 import Shared
 
 struct ZoneListView: View {
-    @State private var categories: [ZoneCategory] = []
-    @State private var loading = true
-    @State private var errorText: String?
+    @Environment(AppRouter.self) private var router
+    @State private var catalog = ZoneCatalogCache.shared
+    @State private var pinnedStore = PinnedZonesStore.shared
+    @State private var recommendStore = HomeRecommendZonesStore.shared
     @State private var selectedCategory: Int32?
-    @State private var visibleCategory: Int32?
+    @State private var showPinManager = false
+
+    private var currentZoneId: Int32? {
+        router.currentPrimaryZoneId(for: .discover)
+    }
 
     var body: some View {
         AdaptiveTab(tab: .discover, prompt: "选择一个专区", symbol: "square.grid.2x2") { layout in
+            let detailOpen = layout == .split && router.hasDetail(.discover)
             VStack(spacing: 0) {
-                RedTitleBar("发现专区", fillsHorizontalSafeArea: layout != .split)
-                content(category: layout == .compact ? nil : selectedCategory)
+                RedTitleBar("发现专区", safeAreaEdges: layout.headerSafeAreaEdges(detailOpen: detailOpen)) {
+                    Button { showPinManager = true } label: {
+                        Image(systemName: "pin.circle")
+                            .font(.system(size: 19, weight: .semibold))
+                            .foregroundStyle(.white)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("管理侧栏固定专区")
+                }
+                if !catalog.categories.isEmpty {
+                    categoryFilterBar
+                }
+                content(columns: layout.feedColumns(detailOpen: detailOpen))
             }
             .background(Theme.appBg)
         } sidebar: { expanded in
-            SidebarRow(title: "全部专区", icon: "square.grid.2x2", expanded: expanded, selected: selectedCategory == nil) {
-                selectCategory(nil)
+            SidebarRow(
+                title: "全部专区",
+                icon: "square.grid.2x2",
+                expanded: expanded,
+                selected: currentZoneId == nil,
+                resetsStack: true
+            ) {
+                router.popToRoot(.discover)
             }
-            ForEach(categories, id: \.categoryId) { category in
-                SidebarRow(title: category.categoryId == 0 ? "热门专区" : category.name,
-                           icon: category.categoryId == 0 ? "flame" : "folder",
-                           expanded: expanded, selected: category.categoryId == selectedCategory,
-                           count: category.zones.count) {
-                    selectCategory(category.categoryId)
+
+            if !pinnedStore.zones.isEmpty {
+                Divider().overlay(.white.opacity(0.28)).padding(.vertical, 5)
+                ForEach(pinnedStore.zones) { zone in
+                    SidebarRow(
+                        title: zone.topicName,
+                        expanded: expanded,
+                        selected: currentZoneId == zone.topicId,
+                        resetsStack: false
+                    ) {
+                        router.show(ZoneRoute(topicId: zone.topicId, name: zone.topicName), on: .discover)
+                    } iconView: {
+                        SidebarZoneLogo(url: zone.topicLogo, fallbackName: zone.topicName, size: 24)
+                    }
                 }
             }
+
+            Divider().overlay(.white.opacity(0.28)).padding(.vertical, 5)
+            SidebarRow(
+                title: "固定专区",
+                icon: "pin",
+                expanded: expanded,
+                resetsStack: false
+            ) {
+                showPinManager = true
+            }
         }
-        .task { if categories.isEmpty { await load() } }
+        .sheet(isPresented: $showPinManager) {
+            ZonePickerSheet(mode: .discoverPins)
+        }
+        .task {
+            await catalog.loadIfNeeded()
+        }
     }
 
-    private func selectCategory(_ category: Int32?) {
-        selectedCategory = category
-        visibleCategory = category ?? categories.first?.categoryId
+    private var categoryFilterBar: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                categoryChip(title: "全部", id: nil)
+                ForEach(catalog.categories, id: \.categoryId) { cat in
+                    categoryChip(
+                        title: cat.categoryId == 0 ? "热门" : cat.name,
+                        id: cat.categoryId
+                    )
+                }
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 9)
+        }
+        .frame(height: 48)
+        .background(Theme.cardBg)
+        .overlay(alignment: .bottom) { Divider().opacity(0.4) }
     }
 
-    @ViewBuilder private func content(category: Int32?) -> some View {
-        if loading {
+    private func categoryChip(title: String, id: Int32?) -> some View {
+        let sel = selectedCategory == id
+        return Button {
+            withAnimation(.easeInOut(duration: 0.15)) {
+                selectedCategory = id
+            }
+        } label: {
+            Text(title)
+                .font(.system(size: 13, weight: sel ? .bold : .regular))
+                .foregroundStyle(sel ? .white : Theme.textSecondary)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 6)
+                .background(sel ? Theme.red : Theme.appBg, in: Capsule())
+        }
+        .buttonStyle(.plain)
+    }
+
+    @ViewBuilder
+    private func content(columns: [GridItem]) -> some View {
+        if catalog.loading && catalog.categories.isEmpty {
             ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
-        } else if let errorText {
+        } else if let errorText = catalog.errorText, catalog.categories.isEmpty {
             VStack(spacing: 12) {
                 Text("加载失败").foregroundStyle(Theme.textPrimary)
                 Text(errorText).font(.caption).foregroundStyle(Theme.textSecondary)
-                Button("重试") { Task { await load() } }.foregroundStyle(Theme.red)
+                Button("重试") { Task { await catalog.loadIfNeeded(force: true) } }.foregroundStyle(Theme.red)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
+            let visible = catalog.categories.filter { selectedCategory == nil || $0.categoryId == selectedCategory }
             ScrollView {
                 LazyVStack(spacing: 10) {
-                    ForEach(categories.filter { category == nil || $0.categoryId == category }, id: \.categoryId) { item in
+                    ForEach(visible, id: \.categoryId) { item in
                         sectionCard(title: item.categoryId == 0 ? "热门专区" : item.name) {
                             if item.categoryId == 0 {
-                                LazyVGrid(columns: [GridItem(.adaptive(minimum: 50), spacing: 4)], spacing: 8) {
-                                    ForEach(item.zones.prefix(6), id: \.topicId) { hotIcon($0) }
+                                LazyVGrid(columns: [GridItem(.adaptive(minimum: 64), spacing: 6)], spacing: 10) {
+                                    ForEach(item.zones.prefix(7), id: \.topicId) { hotIcon($0) }
                                 }
                                 .padding(.horizontal, 8)
                             } else {
-                                VStack(spacing: 0) {
+                                LazyVGrid(columns: columns, spacing: 0) {
                                     ForEach(item.zones, id: \.topicId) { zoneRow($0) }
                                 }
                             }
                         }
                     }
                 }
-                .scrollTargetLayout()
                 .padding(.horizontal, 14)
                 .padding(.vertical, 10)
             }
-            .scrollPosition(id: $visibleCategory, anchor: .top)
+            .hupuRefreshable { await catalog.loadIfNeeded(force: true) }
         }
     }
 
@@ -96,9 +176,9 @@ struct ZoneListView: View {
     }
 
     private func hotIcon(_ zone: Zone) -> some View {
-        TabRouteLink(value: ZoneRoute(topicId: zone.topicId, name: zone.topicName)) {
-            VStack(spacing: 4) {
-                logo(zone.topicLogo, size: 48)
+        TabRouteLink(value: ZoneRoute(topicId: zone.topicId, name: zone.topicName), highlightsSelection: false) {
+            VStack(spacing: 5) {
+                ZoneLogoView(url: zone.topicLogo, size: 48)
                 Text(zone.topicName)
                     .font(.system(size: 11))
                     .foregroundStyle(Theme.textPrimary)
@@ -106,47 +186,53 @@ struct ZoneListView: View {
             }
             .padding(.vertical, 4)
         }
-        .buttonStyle(.plain)
+        .contextMenu { zoneContextMenu(zone) }
     }
 
     private func zoneRow(_ zone: Zone) -> some View {
-        TabRouteLink(value: ZoneRoute(topicId: zone.topicId, name: zone.topicName)) {
+        let pinned = pinnedStore.isPinned(zone.topicId)
+        return TabRouteLink(value: ZoneRoute(topicId: zone.topicId, name: zone.topicName), highlightsSelection: false) {
             HStack(spacing: 12) {
-                logo(zone.topicLogo, size: 46)
+                ZoneLogoView(url: zone.topicLogo, size: 44)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(zone.topicName)
                         .font(.system(size: 15, weight: .medium))
                         .foregroundStyle(Theme.textPrimary)
-                    Text("\(zone.count) 成员")
-                        .font(.system(size: 12))
-                        .foregroundStyle(Theme.textTertiary)
+                        .lineLimit(1)
+                    if !zone.count.isEmpty {
+                        Text("\(zone.count) 成员")
+                            .font(.system(size: 12))
+                            .foregroundStyle(Theme.textTertiary)
+                    }
                 }
-                Spacer()
+                Spacer(minLength: 4)
+                if pinned {
+                    Image(systemName: "pin.fill")
+                        .font(.system(size: 12))
+                        .foregroundStyle(Theme.red)
+                }
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 10)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .contextMenu { zoneContextMenu(zone) }
     }
 
-    private func logo(_ url: String, size: CGFloat) -> some View {
-        AsyncImage(url: URL(string: url)) { phase in
-            if case .success(let img) = phase { img.resizable().scaledToFill() }
-            else { Theme.appBg }
+    @ViewBuilder
+    private func zoneContextMenu(_ zone: Zone) -> some View {
+        let saved = SavedZone(zone: zone)
+        let pinned = pinnedStore.isPinned(zone.topicId)
+        let inRec = recommendStore.isSelected(zone.topicId)
+        Button {
+            pinnedStore.toggle(saved)
+        } label: {
+            Label(pinned ? "从发现侧栏取消固定" : "固定到发现侧栏", systemImage: pinned ? "pin.slash" : "pin")
         }
-        .frame(width: size, height: size)
-        .clipShape(Circle())
-    }
-
-    private func load() async {
-        loading = true
-        errorText = nil
-        do {
-            categories = try await Deps.shared.zoneRepository.getZoneList()
-        } catch {
-            errorText = error.localizedDescription
+        Button {
+            recommendStore.toggle(saved)
+        } label: {
+            Label(inRec ? "从首页推荐移除" : "加入首页推荐专区", systemImage: inRec ? "minus.circle" : "plus.circle")
         }
-        loading = false
     }
 }

@@ -522,7 +522,7 @@ struct CommentCardView: View {
 
     @ViewBuilder private func userLink<V: View>(@ViewBuilder _ content: () -> V) -> some View {
         if let userRoute {
-            NavigationLink(value: userRoute) { content() }.buttonStyle(.plain)
+            NavigationLink(value: userRoute.appRoute) { content() }.buttonStyle(.plain)
         } else {
             content()
         }

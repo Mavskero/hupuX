@@ -2,13 +2,15 @@
 //  TopicDetailView.swift
 //  HupuX
 //
-//  话题详情（热榜点进去）：getTopicThreads 帖子列表 + 分页。
+//  话题详情（热榜点进去）：getTopicThreads 帖子列表 + 分页 + 可配置下拉刷新。
 //
 
 import SwiftUI
 import Shared
 
 struct TopicDetailView: View {
+    @Environment(\.tabLayout) private var layout
+    @Environment(\.isSplitDetailOpen) private var isSplitDetailOpen
     let tagId: Int64
     let name: String
 
@@ -19,20 +21,21 @@ struct TopicDetailView: View {
 
     var body: some View {
         ScrollView {
-            LazyVStack(spacing: 10) {
+            LazyVGrid(columns: layout.feedColumns(detailOpen: isSplitDetailOpen), spacing: 10) {
                 ForEach(Array(posts.enumerated()), id: \.offset) { idx, post in
-                    NavigationLink(value: PostRoute(tid: post.tid)) {
+                    TabRouteLink(value: PostRoute(tid: post.tid)) {
                         PostRow(post: post)
                     }
-                    .buttonStyle(.plain)
                     .onAppear { if idx == posts.count - 3 { Task { await loadMore() } } }
                 }
-                if loadingMore { ProgressView().padding() }
-                else if loading { ProgressView().padding(.top, 40) }
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 10)
+
+            if loadingMore { ProgressView().padding() }
+            else if loading && posts.isEmpty { ProgressView().padding(.top, 40) }
         }
+        .hupuRefreshable { await loadInitial() }
         .background(Theme.appBg)
         .navigationTitle(name)
         .navigationBarTitleDisplayMode(.inline)
@@ -41,10 +44,10 @@ struct TopicDetailView: View {
     }
 
     private func loadInitial() async {
-        loading = true
+        if posts.isEmpty { loading = true }
         do {
             let page = try await Deps.shared.homeRepository.getTopicThreads(tagId: tagId, page: 1)
-            posts = page.posts
+            posts = page.posts.unique(by: \.tid)
             nextPage = page.nextPage?.int32Value
         } catch {}
         loading = false
@@ -55,7 +58,8 @@ struct TopicDetailView: View {
         loadingMore = true
         do {
             let page = try await Deps.shared.homeRepository.getTopicThreads(tagId: tagId, page: p)
-            posts += page.posts
+            let existing = Set(posts.map(\.tid))
+            posts += page.posts.filter { !existing.contains($0.tid) }
             nextPage = page.nextPage?.int32Value
         } catch {}
         loadingMore = false

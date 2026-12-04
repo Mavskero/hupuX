@@ -13,20 +13,40 @@ nonisolated enum TabLayout: Equatable, Sendable {
         }
     }
 
-    var feedColumns: [GridItem] {
-        if self == .portrait {
+    func feedColumns(detailOpen: Bool = false) -> [GridItem] {
+        if self == .portrait || (self == .split && !detailOpen) {
             return Array(repeating: GridItem(.flexible(), spacing: 10, alignment: .top), count: 2)
         }
         return [GridItem(.adaptive(minimum: 340), spacing: 10, alignment: .top)]
+    }
+
+    var feedColumns: [GridItem] {
+        feedColumns(detailOpen: false)
+    }
+
+    /// 顶栏红色背景应延伸到的安全区边缘（有左侧 AppSidebar 时不越过左缘；右侧无分栏时铺到右缘系统侧栏底下）。
+    func headerSafeAreaEdges(detailOpen: Bool) -> Edge.Set {
+        switch self {
+        case .compact:
+            return [.top, .horizontal]
+        case .portrait:
+            return [.top, .trailing]
+        case .split:
+            return detailOpen ? .top : [.top, .trailing]
+        }
     }
 }
 
 extension EnvironmentValues {
     @Entry var tabLayout: TabLayout = .compact
+    @Entry var isSplitDetailOpen: Bool = false
     @Entry var revealTabList: (() -> Void)? = nil
+    @Entry var closeSidebarDrawer: (() -> Void)? = nil
 }
 
-/// Keeps the same detail stack mounted across the three layouts.
+/// Keeps the same primary & detail stacks mounted cleanly across compact / portrait / split layouts.
+/// In inner-screen landscape (`.split`), the right reading pane stays collapsed until a post/detail
+/// is actually opened, letting the list (or entered zone) use the full width beside the sidebar.
 struct AdaptiveTab<ListContent: View, SidebarContent: View>: View {
     @Environment(AppRouter.self) private var router
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -43,7 +63,8 @@ struct AdaptiveTab<ListContent: View, SidebarContent: View>: View {
             let layout = measuredLayout ?? TabLayout(size: proxy.size)
             let dockedSidebar = layout == .split && router.sidebarExpanded
             let sidebarWidth: CGFloat = dockedSidebar ? 204 : 68
-            let listWidth = min(340, max(220, (proxy.size.width - sidebarWidth) * 0.37))
+            let detailOpen = layout == .split && router.hasDetail(tab)
+            let listWidth = min(360, max(250, (proxy.size.width - sidebarWidth) * 0.38))
 
             HStack(spacing: 0) {
                 if layout != .compact {
@@ -51,32 +72,43 @@ struct AdaptiveTab<ListContent: View, SidebarContent: View>: View {
                         .frame(width: sidebarWidth)
                         .accessibilityHidden(layout == .portrait && router.sidebarExpanded)
                 }
-                if layout == .split {
-                    list(layout)
-                        .frame(width: listWidth)
-                    Divider()
-                }
 
-                NavigationStack(path: router.path(for: tab)) {
-                    Group {
-                        if layout == .split {
-                            ContentUnavailableView(prompt, systemImage: symbol)
-                                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        } else {
-                            list(layout)
-                                .contentMargins(
-                                    .bottom,
-                                    layout == .portrait ? 110 : 0,
-                                    for: .scrollContent
-                                )
-                        }
+                if layout == .split {
+                    // 主栏（列表或已进入的专区）：未点开帖子时占满全宽；点开帖子后平滑收缩至左侧栏，不重建视图不丢滚动位置。
+                    NavigationStack(path: router.primaryPath(for: tab)) {
+                        list(layout)
+                            .toolbarVisibility(.hidden, for: .navigationBar)
+                            .hupuDestinations()
                     }
-                    .toolbarVisibility(.hidden, for: .navigationBar)
-                    // The portrait drawer is modal, so the floating tab bar steps aside while it is open.
-                    .toolbarVisibility(layout == .portrait && router.sidebarExpanded ? .hidden : .automatic, for: .tabBar)
-                    .hupuDestinations()
+                    .frame(width: detailOpen ? listWidth : nil)
+                    .frame(maxWidth: detailOpen ? listWidth : .infinity)
+
+                    if let detailRoot = router.detailRoot(for: tab) {
+                        Divider()
+                        NavigationStack(path: router.detailSubPath(for: tab)) {
+                            AppRouteView(route: detailRoot)
+                                .id(detailRoot)
+                                .hupuDestinations()
+                        }
+                        .frame(maxWidth: .infinity)
+                        .transition(.move(edge: .trailing).combined(with: .opacity))
+                    }
+                } else {
+                    NavigationStack(path: router.combinedPath(for: tab)) {
+                        list(layout)
+                            .contentMargins(
+                                .bottom,
+                                layout == .portrait ? 110 : 0,
+                                for: .scrollContent
+                            )
+                            .toolbarVisibility(.hidden, for: .navigationBar)
+                            // The portrait drawer is modal, so the floating tab bar steps aside while it is open.
+                            .toolbarVisibility(layout == .portrait && router.sidebarExpanded ? .hidden : .automatic, for: .tabBar)
+                            .hupuDestinations()
+                    }
                 }
             }
+            .animation(reduceMotion ? nil : .easeInOut(duration: 0.24), value: detailOpen)
             .overlay(alignment: .leading) {
                 if layout == .portrait && router.sidebarExpanded {
                     ZStack(alignment: .leading) {
@@ -98,7 +130,9 @@ struct AdaptiveTab<ListContent: View, SidebarContent: View>: View {
                 if old == .compact || new == .compact { router.sidebarExpanded = false }
             }
             .environment(\.revealTabList, layout == .portrait ? revealList : nil)
+            .environment(\.closeSidebarDrawer, layout == .portrait ? closeDrawer : nil)
             .environment(\.tabLayout, layout)
+            .environment(\.isSplitDetailOpen, detailOpen)
         }
         .background {
             Color.clear
@@ -110,6 +144,10 @@ struct AdaptiveTab<ListContent: View, SidebarContent: View>: View {
 
     private func revealList() {
         if router.canPop(tab) { router.popToRoot(tab) }
+        closeDrawer()
+    }
+
+    private func closeDrawer() {
         if router.sidebarExpanded { toggleSidebar() }
     }
 
@@ -120,9 +158,10 @@ struct AdaptiveTab<ListContent: View, SidebarContent: View>: View {
     }
 }
 
-struct TabRouteLink<Route: Hashable, Label: View>: View {
+struct TabRouteLink<Route: AppRoutable, Label: View>: View {
     @Environment(AppRouter.self) private var router
     @Environment(\.tabLayout) private var layout
+    @Environment(\.isSplitDetailOpen) private var isSplitDetailOpen
     let value: Route
     /// Off for secondary entry points, such as the carousel, that repeat an item already in the list.
     var highlightsSelection = true
@@ -144,9 +183,12 @@ struct TabRouteLink<Route: Hashable, Label: View>: View {
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 
-    /// Only the split layout shows the list and the detail side by side.
+    /// Only the split layout with an open detail pane shows the list and the detail side by side.
     private var isSelected: Bool {
-        highlightsSelection && layout == .split && router.selection[router.selectedTab] == AnyHashable(value)
+        highlightsSelection
+            && layout == .split
+            && isSplitDetailOpen
+            && router.selectedDetailRoute(for: router.selectedTab) == value.appRoute
     }
 }
 
@@ -185,10 +227,13 @@ private struct AppSidebar<Content: View>: View {
 
 struct SidebarRow<Icon: View>: View {
     @Environment(\.revealTabList) private var revealTabList
+    @Environment(\.closeSidebarDrawer) private var closeSidebarDrawer
     var title: String
     var expanded: Bool
     // Command rows leave this nil. Section rows reveal the list when selected.
     var selected: Bool? = nil
+    /// 竖屏模式下点击时是否重置当前 Tab 导航栈；导航到具体专区的固定项应设为 false，只收起抽屉。
+    var resetsStack: Bool = true
     var count: Int? = nil
     var color: Color? = nil
     var action: () -> Void
@@ -198,6 +243,7 @@ struct SidebarRow<Icon: View>: View {
         title: String,
         expanded: Bool,
         selected: Bool? = nil,
+        resetsStack: Bool = true,
         count: Int? = nil,
         color: Color? = nil,
         action: @escaping () -> Void,
@@ -206,6 +252,7 @@ struct SidebarRow<Icon: View>: View {
         self.title = title
         self.expanded = expanded
         self.selected = selected
+        self.resetsStack = resetsStack
         self.count = count
         self.color = color
         self.action = action
@@ -215,7 +262,15 @@ struct SidebarRow<Icon: View>: View {
     var body: some View {
         Button {
             action()
-            if selected != nil { revealTabList?() }
+            if selected != nil {
+                if resetsStack {
+                    revealTabList?()
+                } else {
+                    closeSidebarDrawer?()
+                }
+            } else {
+                closeSidebarDrawer?()
+            }
         } label: {
             if expanded {
                 HStack(spacing: 10) {
@@ -255,7 +310,7 @@ struct SidebarRow<Icon: View>: View {
         ZStack(alignment: .topTrailing) {
             iconView
                 .font(.system(size: 16, weight: .semibold))
-                .frame(width: 24, height: 21)
+                .frame(width: 24, height: 24)
                 .background {
                     if let color {
                         RoundedRectangle(cornerRadius: 5).fill(color)
@@ -277,6 +332,7 @@ extension SidebarRow where Icon == Image {
         icon: String,
         expanded: Bool,
         selected: Bool? = nil,
+        resetsStack: Bool = true,
         count: Int? = nil,
         color: Color? = nil,
         action: @escaping () -> Void
@@ -285,6 +341,7 @@ extension SidebarRow where Icon == Image {
             title: title,
             expanded: expanded,
             selected: selected,
+            resetsStack: resetsStack,
             count: count,
             color: color,
             action: action

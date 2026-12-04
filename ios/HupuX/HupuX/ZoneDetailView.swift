@@ -2,7 +2,10 @@
 //  ZoneDetailView.swift
 //  HupuX
 //
-//  专区详情：头部信息卡 + 最新回复 / 最新发布 两种排序的帖子列表 + 游标翻页。对齐安卓 ZoneDetailScreen。
+//  专区详情：
+//  - NBA / CBA 球队专区：官方色战绩排名头卡 + 近期赛程入口 + 7 分区栏（专区/资讯/赛程/球员/数据/薪资/资料）
+//  - 普通专区：头部信息卡 + 最新回复/最新发布
+//  - 支持可配置触发距离的下拉刷新、固定到发现侧栏、关注、Duo 内屏打开帖子时再分屏。
 //
 
 import SwiftUI
@@ -10,10 +13,17 @@ import Shared
 
 struct ZoneDetailView: View {
     @Environment(AppRouter.self) private var router
+    @Environment(\.tabLayout) private var layout
+    @Environment(\.isSplitDetailOpen) private var isSplitDetailOpen
+
     let topicId: Int32
     let name: String
 
     @State private var detail: ZoneDetail?
+    @State private var teamEntry: TeamEntryData?
+    @State private var teamLoading = false
+    @State private var activeTab: TeamZoneTab = .forum
+
     @State private var sort: ZoneSort = .reply
     // 两种排序各自一份列表和游标，来回切换不重复加载
     @State private var lists: [ZoneSort: [Post]] = [:]
@@ -22,33 +32,74 @@ struct ZoneDetailView: View {
     @State private var loadingMore = false
     @State private var showNewPost = false
     @State private var isFollowed = false
+    @State private var pinnedStore = PinnedZonesStore.shared
+
+    private var isTeamZone: Bool {
+        TeamZoneService.target(for: topicId) != nil
+    }
+
+    private var availableTabs: [TeamZoneTab] {
+        guard let entry = teamEntry else { return [.forum] }
+        var tabs: [TeamZoneTab] = [.forum, .news, .schedule, .players, .stats]
+        if entry.salary.hasContent || entry.isNBA {
+            tabs.append(.salary)
+        }
+        tabs.append(.info)
+        return tabs
+    }
+
+    private var isPinned: Bool {
+        pinnedStore.isPinned(topicId)
+    }
+
+    private var resolvedName: String {
+        if let n = detail?.name, !n.isEmpty { return n }
+        return name
+    }
+
+    private var resolvedLogo: String {
+        if let l = detail?.logo, !l.isEmpty { return l }
+        if let l = teamEntry?.header.logoLink, !l.isEmpty { return l }
+        return ""
+    }
+
+    private var gridColumns: [GridItem] {
+        layout.feedColumns(detailOpen: isSplitDetailOpen)
+    }
 
     var body: some View {
         ScrollView {
             LazyVStack(spacing: 10) {
-                if let detail { headerCard(detail) }
-                sortBar
-                ForEach(Array(posts.enumerated()), id: \.offset) { idx, post in
-                    NavigationLink(value: PostRoute(tid: post.tid)) {
-                        PostRow(post: post)
+                if let entry = teamEntry {
+                    TeamZoneHeaderBanner(entry: entry, zoneDetail: detail)
+                    TeamZoneTabBar(tabs: availableTabs, selected: $activeTab)
+                } else if let detail {
+                    headerCard(detail)
+                    if isTeamZone && teamLoading {
+                        HStack(spacing: 8) {
+                            ProgressView().controlSize(.small)
+                            Text("正在加载球队战绩与资料…")
+                                .font(.system(size: 12))
+                                .foregroundStyle(Theme.textTertiary)
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 6)
                     }
-                    .buttonStyle(.plain)
-                    .onAppear {
-                        if idx == posts.count - 3 { Task { await loadMore() } }
-                    }
+                } else if isTeamZone && teamLoading {
+                    ProgressView("加载球队专区…")
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 24)
                 }
-                if loadingMore {
-                    ProgressView().padding()
-                } else if loadingSorts.contains(sort) {
-                    ProgressView().padding(.top, 40)
-                }
+
+                tabContent
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 10)
         }
+        .hupuRefreshable { await refreshAll() }
         .background(Theme.appBg)
         .overlay(alignment: .bottomTrailing) {
-            if Deps.shared.cookieStorage.isLoggedIn {
+            if activeTab == .forum && Deps.shared.cookieStorage.isLoggedIn {
                 Button { showNewPost = true } label: {
                     Image(systemName: "square.and.pencil")
                         .font(.system(size: 20, weight: .semibold))
@@ -62,27 +113,105 @@ struct ZoneDetailView: View {
             }
         }
         .sheet(isPresented: $showNewPost) { NewPostView(topicId: topicId) }
-        .navigationTitle(detail?.name.isEmpty == false ? detail!.name : name)
+        .navigationTitle(resolvedName)
         .navigationBarTitleDisplayMode(.inline)
         .detailTabBarVisibility()
         .toolbar {
-            ToolbarItem(placement: .navigationBarTrailing) {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button { togglePin() } label: {
+                    Image(systemName: isPinned ? "pin.fill" : "pin")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(isPinned ? Theme.red : Theme.textSecondary)
+                }
+                .tint(isPinned ? Theme.red : Theme.textSecondary)
+                .accessibilityLabel(isPinned ? "取消固定到发现侧栏" : "固定到发现侧栏")
+            }
+            .staysInTopBar()
+
+            ToolbarItem(placement: .topBarTrailing) {
                 Button { Task { await toggleFollow() } } label: {
                     Text(isFollowed ? "已关注" : "关注")
                         .font(.system(size: 13, weight: .medium))
                         .foregroundStyle(isFollowed ? Theme.textSecondary : Theme.red)
                 }
             }
+            .staysInTopBar()
         }
-        .task {
-            if lists[.reply] == nil { await loadFirst(.reply) }
-            isFollowed = (try? await Deps.shared.followedZonesRepository.isFollowed(topicId: topicId))?.boolValue ?? false
+        .task(id: topicId) {
+            async let postsLoad: Void = loadInitialPostsIfNeeded()
+            async let teamLoad: Void = loadInitialTeamIfNeeded()
+            async let followLoad: Void = loadFollowState()
+            _ = await (postsLoad, teamLoad, followLoad)
+        }
+    }
+
+    @ViewBuilder
+    private var tabContent: some View {
+        switch activeTab {
+        case .forum:
+            forumContent
+        case .news:
+            if let entry = teamEntry {
+                TeamNewsTabContent(items: entry.news, columns: gridColumns)
+            }
+        case .schedule:
+            if let entry = teamEntry {
+                TeamScheduleTabContent(entry: entry, columns: gridColumns)
+            }
+        case .players:
+            if let entry = teamEntry {
+                TeamPlayersTabContent(players: entry.players, managers: entry.managers)
+            }
+        case .stats:
+            if let entry = teamEntry {
+                TeamStatsTabContent(entry: entry)
+            }
+        case .salary:
+            if let entry = teamEntry {
+                TeamSalaryTabContent(salary: entry.salary)
+            }
+        case .info:
+            if let entry = teamEntry {
+                TeamInfoTabContent(entry: entry)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var forumContent: some View {
+        sortBar
+        LazyVGrid(columns: gridColumns, spacing: 10) {
+            ForEach(Array(posts.enumerated()), id: \.offset) { idx, post in
+                TabRouteLink(value: PostRoute(tid: post.tid)) {
+                    PostRow(post: post)
+                }
+                .onAppear {
+                    if idx >= posts.count - 3 { Task { await loadMore() } }
+                }
+            }
+        }
+        if loadingMore {
+            ProgressView().padding()
+        } else if loadingSorts.contains(sort) && posts.isEmpty {
+            ProgressView().padding(.top, 40)
+        }
+    }
+
+    private func togglePin() {
+        let saved = SavedZone(topicId: topicId, topicName: resolvedName, topicLogo: resolvedLogo)
+        withAnimation(.easeInOut(duration: 0.16)) {
+            pinnedStore.toggle(saved)
         }
     }
 
     private func toggleFollow() async {
-        let zone = Zone(topicId: topicId, topicName: detail?.name ?? name,
-                        topicLogo: detail?.logo ?? "", count: "", cateId: 0)
+        let zone = Zone(
+            topicId: topicId,
+            topicName: resolvedName,
+            topicLogo: resolvedLogo,
+            count: "",
+            cateId: 0
+        )
         try? await Deps.shared.followedZonesRepository.toggle(zone: zone)
         isFollowed = (try? await Deps.shared.followedZonesRepository.isFollowed(topicId: topicId))?.boolValue ?? isFollowed
         router.followedZonesVersion += 1
@@ -91,12 +220,7 @@ struct ZoneDetailView: View {
     private func headerCard(_ zone: ZoneDetail) -> some View {
         let bg = Color(hexString: zone.bgColor) ?? Theme.red
         return HStack(spacing: 12) {
-            AsyncImage(url: URL(string: zone.logo)) { phase in
-                if case .success(let img) = phase { img.resizable().scaledToFill() }
-                else { Color.white.opacity(0.2) }
-            }
-            .frame(width: 52, height: 52)
-            .clipShape(RoundedRectangle(cornerRadius: 12))
+            ZoneLogoView(url: zone.logo, size: 52, cornerRadius: 12)
 
             VStack(alignment: .leading, spacing: 4) {
                 if !zone.desc.isEmpty {
@@ -124,7 +248,13 @@ struct ZoneDetailView: View {
         HStack(spacing: 8) {
             sortChip("最新回复", .reply)
             sortChip("最新发布", .post)
-            Spacer()
+            Spacer(minLength: 4)
+            if let zd = detail, isTeamZone, !isSplitDetailOpen {
+                Text("帖子 \(zd.allThreadNum) · 成员 \(zd.followedUserNum)")
+                    .font(.system(size: 11))
+                    .foregroundStyle(Theme.textTertiary)
+                    .lineLimit(1)
+            }
         }
     }
 
@@ -133,6 +263,8 @@ struct ZoneDetailView: View {
         return Text(label)
             .font(.system(size: 13, weight: sel ? .bold : .regular))
             .foregroundStyle(sel ? .white : Theme.textSecondary)
+            .lineLimit(1)
+            .fixedSize(horizontal: true, vertical: false)
             .padding(.horizontal, 14).padding(.vertical, 6)
             .background(sel ? Theme.red : Theme.cardBg)
             .clipShape(Capsule())
@@ -143,13 +275,58 @@ struct ZoneDetailView: View {
             }
     }
 
+    /// 下拉刷新：专区帖与球队数据并行刷新。
+    private func refreshAll() async {
+        if activeTab == .forum {
+            async let p: Void = loadFirst(sort)
+            async let t: Void = refreshTeamIfApplicable()
+            _ = await (p, t)
+        } else if isTeamZone {
+            await loadTeamEntry(force: true)
+        }
+    }
+
+    private func loadInitialPostsIfNeeded() async {
+        if lists[.reply] == nil { await loadFirst(.reply) }
+    }
+
+    private func loadInitialTeamIfNeeded() async {
+        if isTeamZone && teamEntry == nil { await loadTeamEntry(force: false) }
+    }
+
+    private func loadFollowState() async {
+        isFollowed = (try? await Deps.shared.followedZonesRepository.isFollowed(topicId: topicId))?.boolValue ?? false
+    }
+
+    private func refreshTeamIfApplicable() async {
+        if isTeamZone { await loadTeamEntry(force: true) }
+    }
+
+    private func loadTeamEntry(force: Bool) async {
+        teamLoading = true
+        if let fetched = try? await TeamZoneService.shared.fetch(topicId: topicId, forceRefresh: force) {
+            teamEntry = fetched
+            if !fetched.header.logoLink.isEmpty {
+                pinnedStore.updateMetadata(topicId: topicId, name: resolvedName, logo: resolvedLogo)
+            }
+        }
+        teamLoading = false
+    }
+
     /// 「最新回复」顺带拿专区信息；「最新发布」走桌面版，只有帖子
     private func loadFirst(_ s: ZoneSort) async {
         loadingSorts.insert(s)
         do {
             let page = try await Deps.shared.zoneRepository.getZonePosts(topicId: topicId, cursor: nil, sort: s)
-            if s == .reply { detail = page.zoneDetail }
-            lists[s] = page.posts
+            if s == .reply {
+                detail = page.zoneDetail
+                pinnedStore.updateMetadata(
+                    topicId: topicId,
+                    name: page.zoneDetail.name,
+                    logo: page.zoneDetail.logo
+                )
+            }
+            lists[s] = page.posts.unique(by: \.tid)
             cursors[s] = page.nextCursor
         } catch {}
         loadingSorts.remove(s)

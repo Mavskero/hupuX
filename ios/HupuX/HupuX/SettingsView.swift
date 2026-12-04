@@ -2,7 +2,7 @@
 //  SettingsView.swift
 //  HupuX
 //
-//  设置：登录状态 + 手动 Cookie 粘贴登录 + 回复签名 + 关于。对齐安卓 SettingsScreen。
+//  设置：登录状态 + 侧滑返回 + 下拉刷新距离 + 首页推荐专区 + 发现侧栏固定专区 + 评分侧栏分区 + Cookie + 回复签名 + 关于。
 //
 
 import SwiftUI
@@ -11,6 +11,11 @@ import Shared
 struct SettingsView: View {
     @ObservedObject private var session = Session.shared
     @State private var scoreTabSettings = ScoreTabSettings.shared
+    @State private var recommendZones = HomeRecommendZonesStore.shared
+    @State private var pinnedZones = PinnedZonesStore.shared
+
+    @State private var showRecommendPicker = false
+    @State private var showPinnedPicker = false
 
     // 预填当前已存 cookie（登录后回来能看到），对齐安卓
     @State private var cookieText = Deps.shared.cookieStorage.effectiveCookie
@@ -38,11 +43,18 @@ struct SettingsView: View {
     @AppStorage(EdgeBackPreferences.triggerKey) private var edgeBackTrigger = EdgeBackPreferences.defaultTrigger
     @AppStorage(EdgeBackPreferences.sidesKey) private var edgeBackSides = EdgeBackSides.both.rawValue
 
+    // 下拉刷新触发距离
+    @AppStorage(PullRefreshPreferences.triggerKey) private var pullRefreshTrigger = PullRefreshPreferences.defaultTrigger
+    @AppStorage(PullRefreshPreferences.hapticsKey) private var pullRefreshHaptics = true
+
     var body: some View {
         ScrollView {
             VStack(spacing: 12) {
                 statusCard
                 edgeBackCard
+                pullRefreshCard
+                homeRecommendZonesCard
+                discoverPinnedZonesCard
                 scoreSidebarCard
                 cookieCard
                 signatureCard
@@ -55,6 +67,12 @@ struct SettingsView: View {
         .navigationTitle("设置")
         .navigationBarTitleDisplayMode(.inline)
         .detailTabBarVisibility()
+        .sheet(isPresented: $showRecommendPicker) {
+            ZonePickerSheet(mode: .homeRecommend)
+        }
+        .sheet(isPresented: $showPinnedPicker) {
+            ZonePickerSheet(mode: .discoverPins)
+        }
     }
 
     private var statusCard: some View {
@@ -144,9 +162,180 @@ struct SettingsView: View {
                     .foregroundStyle(Theme.red)
                 }
 
-                Text("像安卓的返回手势：从屏幕左边缘或右边缘向内滑，依次收起键盘、关闭图片和弹出页、收起侧栏、返回上一页；在发现、评分、搜索、我的页面回到首页；在首页最上级回到顶部并刷新，之后 3 秒内再滑一次退出。内屏横屏分栏时，左边缘直接关闭右侧详情，右边缘在详情里逐级返回。\n\n侧滑区域宽度按左右、内外屏分开设置（内屏指 iPhone Duo 展开后的大屏，iPad 也用这一组）；内屏左侧默认宽 40%，留出保护壳边框。拖动滑杆时屏幕边缘会显示一层半透明区域，就是当前的感应宽度。触发距离是手指向内滑多远松手才返回（窄窗格按比例缩短），默认 75 pt。")
+                Text("像安卓的返回手势：从屏幕左边缘或右边缘向内滑，依次收起键盘、关闭图片和弹出页、收起侧栏、返回上一页；在发现、评分、搜索、我的页面回到首页；在首页最上级回到顶部并刷新，之后 3 秒内再滑一次退出。内屏横屏点开帖子分栏后，左侧侧滑直接关闭右侧阅读区，右侧侧滑返回上一篇打开的帖子（没有上一篇时关闭阅读区）。\n\n侧滑区域宽度按左右、内外屏分开设置（内屏指 iPhone Duo 展开后的大屏，iPad 也用这一组）；内屏左侧默认宽 40%，留出保护壳边框。拖动滑杆时屏幕边缘会显示一层半透明区域，就是当前的感应宽度。触发距离是手指向内滑多远松手才返回（窄窗格按比例缩短），默认 75 pt。")
                     .font(.system(size: 12))
                     .foregroundStyle(Theme.textTertiary)
+            }
+        }
+    }
+
+    private var pullRefreshCard: some View {
+        card {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack {
+                    Text("下拉刷新")
+                        .font(.system(size: 16, weight: .bold))
+                        .foregroundStyle(Theme.textPrimary)
+                    Spacer()
+                    if Int(pullRefreshTrigger.rounded()) != Int(PullRefreshPreferences.defaultTrigger) || !pullRefreshHaptics {
+                        Button("恢复默认") {
+                            PullRefreshPreferences.reset()
+                            pullRefreshTrigger = PullRefreshPreferences.defaultTrigger
+                            pullRefreshHaptics = true
+                        }
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(Theme.red)
+                    }
+                }
+
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack {
+                        Text("下拉触发距离")
+                        Spacer(minLength: 8)
+                        Text("\(Int(pullRefreshTrigger.rounded())) pt")
+                            .foregroundStyle(.secondary)
+                            .monospacedDigit()
+                    }
+                    .font(.system(size: 14))
+                    .foregroundStyle(Theme.textPrimary)
+                    Slider(value: $pullRefreshTrigger, in: PullRefreshPreferences.triggers, step: 5)
+                        .tint(Theme.red)
+                        .accessibilityLabel("下拉刷新触发距离")
+                        .accessibilityValue("\(Int(pullRefreshTrigger.rounded())) 点")
+                }
+
+                Toggle("到位时震动", isOn: $pullRefreshHaptics)
+                    .font(.system(size: 14))
+                    .foregroundStyle(Theme.textPrimary)
+                    .tint(Theme.red)
+
+                Text("在专区、首页、赛程等列表顶部下拉超过该距离后松手触发刷新，数值越大越不容易误触，默认 70 pt。")
+                    .font(.system(size: 12))
+                    .foregroundStyle(Theme.textTertiary)
+            }
+        }
+    }
+
+    private var homeRecommendZonesCard: some View {
+        card {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(spacing: 8) {
+                    Text("首页推荐专区")
+                        .font(.system(size: 16, weight: .bold))
+                        .foregroundStyle(Theme.textPrimary)
+                    Text(recommendZones.isCustom ? "已选 \(recommendZones.zones.count) 个" : "全站默认")
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(recommendZones.isCustom ? Theme.red : Theme.textSecondary)
+                        .padding(.horizontal, 8).padding(.vertical, 2)
+                        .background(recommendZones.isCustom ? Theme.red.opacity(0.1) : Theme.appBg, in: Capsule())
+                    Spacer()
+                    if recommendZones.isCustom {
+                        Button("恢复全站") {
+                            recommendZones.resetToAll()
+                        }
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(Theme.red)
+                    }
+                }
+
+                Text("自定义首页「推荐」展示哪些专区的帖子；留空时使用全站官方推荐流。")
+                    .font(.system(size: 12))
+                    .foregroundStyle(Theme.textTertiary)
+
+                if !recommendZones.zones.isEmpty {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 6) {
+                            ForEach(recommendZones.zones) { zone in
+                                HStack(spacing: 5) {
+                                    ZoneLogoView(url: zone.topicLogo, size: 18, cornerRadius: 4)
+                                    Text(zone.topicName)
+                                        .font(.system(size: 12, weight: .medium))
+                                        .foregroundStyle(Theme.textPrimary)
+                                }
+                                .padding(.horizontal, 9)
+                                .padding(.vertical, 5)
+                                .background(Theme.appBg, in: Capsule())
+                            }
+                        }
+                    }
+                }
+
+                Button {
+                    showRecommendPicker = true
+                } label: {
+                    HStack {
+                        Image(systemName: "line.3.horizontal.decrease.circle")
+                        Text(recommendZones.isCustom ? "调整推荐专区" : "选择首页推荐专区")
+                    }
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 9)
+                    .background(Theme.red, in: Capsule())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+    }
+
+    private var discoverPinnedZonesCard: some View {
+        card {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(spacing: 8) {
+                    Text("专区侧栏固定")
+                        .font(.system(size: 16, weight: .bold))
+                        .foregroundStyle(Theme.textPrimary)
+                    Text(pinnedZones.zones.isEmpty ? "仅全部专区" : "已固定 \(pinnedZones.zones.count) 个")
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(pinnedZones.zones.isEmpty ? Theme.textSecondary : Theme.red)
+                        .padding(.horizontal, 8).padding(.vertical, 2)
+                        .background(pinnedZones.zones.isEmpty ? Theme.appBg : Theme.red.opacity(0.1), in: Capsule())
+                    Spacer()
+                    if !pinnedZones.zones.isEmpty {
+                        Button("清空") {
+                            pinnedZones.clearAll()
+                        }
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(Theme.red)
+                    }
+                }
+
+                Text("发现在内屏侧边栏默认仅显示「全部专区」，可自行固定能直接看到帖子的具体专区并调整顺序。")
+                    .font(.system(size: 12))
+                    .foregroundStyle(Theme.textTertiary)
+
+                if !pinnedZones.zones.isEmpty {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 6) {
+                            ForEach(pinnedZones.zones) { zone in
+                                HStack(spacing: 5) {
+                                    ZoneLogoView(url: zone.topicLogo, size: 18, cornerRadius: 4)
+                                    Text(zone.topicName)
+                                        .font(.system(size: 12, weight: .medium))
+                                        .foregroundStyle(Theme.textPrimary)
+                                }
+                                .padding(.horizontal, 9)
+                                .padding(.vertical, 5)
+                                .background(Theme.appBg, in: Capsule())
+                            }
+                        }
+                    }
+                }
+
+                Button {
+                    showPinnedPicker = true
+                } label: {
+                    HStack {
+                        Image(systemName: "pin")
+                        Text("管理侧栏固定专区")
+                    }
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(Theme.red)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 8)
+                    .background(Theme.red.opacity(0.1), in: Capsule())
+                }
+                .buttonStyle(.plain)
             }
         }
     }
