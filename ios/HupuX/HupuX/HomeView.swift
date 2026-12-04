@@ -148,9 +148,13 @@ struct HomeView: View {
     private func header(layout: TabLayout) -> some View {
         VStack(spacing: 12) {
             HStack(spacing: 12) {
-                Text("虎扑")
-                    .font(.system(size: 24, weight: .heavy))
-                    .foregroundStyle(.white)
+                // The official 虎扑 JR wordmark, white on the red header.
+                Image("HupuWordmark")
+                    .resizable()
+                    .scaledToFit()
+                    .frame(height: 34)
+                    .accessibilityLabel("虎扑")
+                    .accessibilityAddTraits(.isHeader)
                 Spacer()
                 if selectedFeed == .recommended && !posts.isEmpty {
                     Button {
