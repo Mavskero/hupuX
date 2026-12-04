@@ -183,16 +183,34 @@ private struct AppSidebar<Content: View>: View {
     }
 }
 
-struct SidebarRow: View {
+struct SidebarRow<Icon: View>: View {
     @Environment(\.revealTabList) private var revealTabList
     var title: String
-    var icon: String
     var expanded: Bool
     // Command rows leave this nil. Section rows reveal the list when selected.
     var selected: Bool? = nil
     var count: Int? = nil
     var color: Color? = nil
     var action: () -> Void
+    var iconView: Icon
+
+    init(
+        title: String,
+        expanded: Bool,
+        selected: Bool? = nil,
+        count: Int? = nil,
+        color: Color? = nil,
+        action: @escaping () -> Void,
+        @ViewBuilder iconView: () -> Icon
+    ) {
+        self.title = title
+        self.expanded = expanded
+        self.selected = selected
+        self.count = count
+        self.color = color
+        self.action = action
+        self.iconView = iconView()
+    }
 
     var body: some View {
         Button {
@@ -235,7 +253,7 @@ struct SidebarRow: View {
 
     private var rowIcon: some View {
         ZStack(alignment: .topTrailing) {
-            Image(systemName: icon)
+            iconView
                 .font(.system(size: 16, weight: .semibold))
                 .frame(width: 24, height: 21)
                 .background {
@@ -249,6 +267,29 @@ struct SidebarRow: View {
                     .frame(width: 6, height: 6)
                     .offset(x: 2, y: -2)
             }
+        }
+    }
+}
+
+extension SidebarRow where Icon == Image {
+    init(
+        title: String,
+        icon: String,
+        expanded: Bool,
+        selected: Bool? = nil,
+        count: Int? = nil,
+        color: Color? = nil,
+        action: @escaping () -> Void
+    ) {
+        self.init(
+            title: title,
+            expanded: expanded,
+            selected: selected,
+            count: count,
+            color: color,
+            action: action
+        ) {
+            Image(systemName: icon)
         }
     }
 }

@@ -2,6 +2,7 @@ package com.hupux.data.scraper
 
 import com.fleeksoft.ksoup.Ksoup
 import com.hupux.data.model.*
+import com.hupux.data.nowMillis
 import io.ktor.client.HttpClient
 import io.ktor.client.request.get
 import io.ktor.client.request.header
@@ -12,6 +13,7 @@ import kotlinx.serialization.json.JsonObject
 
 private const val BASE_URL = "https://m.hupu.com"
 private const val BBS_URL = "https://bbs.hupu.com"
+private const val MOBILE_RECOMMEND_API = "https://games.mobileapi.hupu.com/1/8.2.10/buffer/hotList"
 private const val DESKTOP_UA =
     "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
 private val DESKTOP_DATA_REGEX = Regex("""window\.\${'$'}\${'$'}data=(\{.*?\})</script>""", RegexOption.DOT_MATCHES_ALL)
@@ -76,6 +78,186 @@ class HupuScraper(private val client: HttpClient) {
                 images = images,
                 isNews = o.bool_("isNews") ?: false
             )
+        }
+    }
+
+    /**
+     * 虎扑官方移动端首页推荐流（`games.mobileapi.hupu.com/1/8.2.10/buffer/hotList`）。
+     *
+     * 服务端按 `client`（+ 登录 Cookie）维护推荐游标，每次调用返回一批不重复的新推荐帖，
+     * 支持下拉刷新「为你推荐 N 条新内容」以及上拉无限加载更多。
+     * @param clientId 设备级持久化数字 ID，用于维持推荐去重游标
+     * @param cookie   可选登录态 Cookie，登录后可叠加账号个性化推荐
+     * @param batches  连续拉取的批次数（每批约 7 条；首次加载建议 3 批，翻页/刷新建议 2 批）
+     */
+    suspend fun fetchMobileRecommend(
+        clientId: String,
+        cookie: String = "",
+        batches: Int = 2,
+        allowFallback: Boolean = true
+    ): HomeRecommendBatch {
+        val count = batches.coerceIn(1, 5)
+        val seen = LinkedHashSet<String>()
+        val collected = mutableListOf<Post>()
+        var lastNotice = ""
+        var anySucceeded = false
+
+        for (i in 0 until count) {
+            val url = HupuMobileSign.buildSignedUrl(
+                baseUrl = MOBILE_RECOMMEND_API,
+                clientId = clientId,
+                extraParams = mapOf(
+                    "isHome" to "1",
+                    "direc" to "next"
+                )
+            )
+            val body = try {
+                client.get(url) {
+                    header("User-Agent", HupuMobileSign.MOBILE_APP_UA)
+                    header("Accept-Language", "zh-CN,zh;q=0.9")
+                    if (cookie.isNotEmpty()) header("Cookie", cookie)
+                }.bodyAsText()
+            } catch (_: Exception) {
+                break
+            }
+            val result = try {
+                parseJsonObject(body).obj("result")
+            } catch (_: Exception) {
+                null
+            } ?: break
+
+            anySucceeded = true
+            result.str("notice")?.takeIf { it.isNotBlank() }?.let { lastNotice = it }
+            val arr = result.arr("data") ?: EmptyJsonArray
+            val before = collected.size
+            arr.forEach { el ->
+                if (!el.isObj) return@forEach
+                val post = parseMobileRecommendItem(el.obj) ?: return@forEach
+                if (seen.add(post.tid)) collected.add(post)
+            }
+            if (collected.size == before) break
+        }
+
+        if (collected.isNotEmpty()) {
+            val notice = if (collected.size > 0 && count > 1) {
+                "为你推荐 ${collected.size} 条新内容"
+            } else {
+                lastNotice.ifBlank { "为你推荐 ${collected.size} 条新内容" }
+            }
+            return HomeRecommendBatch(
+                posts = collected,
+                notice = notice,
+                hasMore = true,
+                source = "mobile"
+            )
+        }
+
+        if (allowFallback) {
+            val fallback = fetchHome()
+            return HomeRecommendBatch(
+                posts = fallback,
+                notice = if (fallback.isNotEmpty()) "已切换网页精选推荐" else "",
+                hasMore = false,
+                source = "fallback"
+            )
+        }
+
+        return HomeRecommendBatch(
+            posts = emptyList(),
+            notice = if (anySucceeded) "暂时没有更多新推荐" else "",
+            hasMore = false,
+            source = "mobile"
+        )
+    }
+
+    private fun parseMobileRecommendItem(wrapper: JsonObject): Post? {
+        val dd = wrapper.obj("data") ?: return null
+        val tid = dd.str("tid")?.takeIf { it.isNotBlank() }
+            ?: dd.long_("tid")?.toString()
+            ?: return null
+        val title = dd.str("title")?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+
+        val images = mutableListOf<String>()
+        (dd.arr("pics") ?: EmptyJsonArray).forEach { picEl ->
+            val url = if (picEl.isObj) picEl.obj.str("url") else picEl.asStr
+            val normalized = normalizeUrl(url)
+            if (normalized.isNotEmpty()) images.add(normalized)
+        }
+
+        val videoObj = dd.obj("video")
+        val isVideo = videoObj != null || wrapper.str("type") == "vt" || dd.str("type") == "vt"
+        val videoDuration = videoObj?.str("duration") ?: ""
+        if (images.isEmpty()) {
+            val cover = normalizeUrl(videoObj?.str("img"))
+            if (cover.isNotEmpty()) images.add(cover)
+        }
+
+        val hotReply = (dd.arr("light_replies") ?: EmptyJsonArray)
+            .firstOrNull { it.isObj && !it.obj.str("content").isNullOrBlank() }
+            ?.obj
+        val hotAuthor = hotReply?.str("nickname")?.trim() ?: ""
+        val hotContent = hotReply?.str("content")
+            ?.replace(Regex("<[^>]+>"), "")
+            ?.replace(Regex("\\s+"), " ")
+            ?.trim()
+            ?: ""
+        val hotLights = hotReply?.int_("light_count")
+            ?: hotReply?.int_("allLightCount")
+            ?: 0
+
+        val label = dd.str("topic_name")?.takeIf { it.isNotBlank() }
+            ?: dd.str("forum_name")?.takeIf { it.isNotBlank() }
+            ?: dd.obj("forum")?.str("name")
+            ?: ""
+        val lights = dd.int_("lights")
+            ?: dd.int_("lightReply")
+            ?: dd.int_("recommend_num")
+            ?: 0
+        val recommendNum = dd.int_("recommend_num") ?: 0
+        val replies = dd.int_("replies") ?: 0
+        val createSec = dd.str("create_time")?.toLongOrNull() ?: dd.long_("create_time") ?: 0L
+
+        return Post(
+            tid = tid,
+            title = title,
+            url = "$BASE_URL/bbs/$tid.html",
+            label = label,
+            lights = lights,
+            replies = replies,
+            type = wrapper.str("type") ?: dd.str("type") ?: "",
+            images = images,
+            isNews = title.startsWith("[流言板]"),
+            username = dd.str("nickname") ?: "",
+            recommendNum = recommendNum,
+            time = formatRelativeTime(createSec),
+            isVideo = isVideo,
+            topicId = dd.int_("topic_id") ?: 0,
+            visits = dd.int_("visits") ?: 0,
+            hotReplyAuthor = hotAuthor,
+            hotReplyContent = hotContent,
+            hotReplyLights = hotLights,
+            videoDuration = videoDuration
+        )
+    }
+
+    private fun normalizeUrl(raw: String?): String {
+        val s = raw?.trim().orEmpty()
+        return when {
+            s.startsWith("https://") || s.startsWith("http://") -> s
+            s.startsWith("//") -> "https:$s"
+            else -> ""
+        }
+    }
+
+    private fun formatRelativeTime(epochSeconds: Long): String {
+        if (epochSeconds <= 0L) return ""
+        val diff = (nowMillis() / 1000L) - epochSeconds
+        return when {
+            diff < 60L -> "刚刚"
+            diff < 3600L -> "${diff / 60L}分钟前"
+            diff < 86400L -> "${diff / 3600L}小时前"
+            diff < 86400L * 30L -> "${diff / 86400L}天前"
+            else -> ""
         }
     }
 

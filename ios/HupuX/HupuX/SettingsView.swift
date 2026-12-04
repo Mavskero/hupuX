@@ -10,6 +10,7 @@ import Shared
 
 struct SettingsView: View {
     @ObservedObject private var session = Session.shared
+    @State private var scoreTabSettings = ScoreTabSettings.shared
 
     // 预填当前已存 cookie（登录后回来能看到），对齐安卓
     @State private var cookieText = Deps.shared.cookieStorage.effectiveCookie
@@ -23,10 +24,12 @@ struct SettingsView: View {
     @State private var hasUpdate = false
     @State private var releaseUrl = "https://github.com/bidabrain/hupuX/releases/latest"
 
+
     var body: some View {
         ScrollView {
             VStack(spacing: 12) {
                 statusCard
+                scoreSidebarCard
                 cookieCard
                 signatureCard
                 supportCard
@@ -48,6 +51,105 @@ struct SettingsView: View {
                 Text(session.isLoggedIn ? "已登录" : "未登录")
                     .font(.system(size: 14, weight: .semibold))
                     .foregroundStyle(session.isLoggedIn ? Theme.red : Theme.textTertiary)
+            }
+        }
+    }
+
+    private var scoreSidebarCard: some View {
+        let tags = scoreTabSettings.allOrderedTags
+        return card {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(alignment: .center, spacing: 8) {
+                    Text("评分侧栏分区")
+                        .font(.system(size: 16, weight: .bold))
+                        .foregroundStyle(Theme.textPrimary)
+                    Text("\(scoreTabSettings.visibleTags.count)/\(tags.count)")
+                        .font(.system(size: 12, weight: .medium).monospacedDigit())
+                        .foregroundStyle(Theme.textSecondary)
+                        .padding(.horizontal, 7).padding(.vertical, 2)
+                        .background(Theme.appBg)
+                        .clipShape(Capsule())
+                    Spacer()
+                    if scoreTabSettings.isCustomized {
+                        Button("恢复默认") {
+                            withAnimation(.easeInOut(duration: 0.2)) {
+                                scoreTabSettings.resetToDefault()
+                            }
+                        }
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(Theme.red)
+                    }
+                }
+                Text("勾选要在评分侧栏与顶部分区栏显示的赛事，可调整顺序（至少保留 1 项）")
+                    .font(.system(size: 12))
+                    .foregroundStyle(Theme.textTertiary)
+
+                VStack(spacing: 0) {
+                    ForEach(Array(tags.enumerated()), id: \.element.businessId) { idx, tag in
+                        let enabled = scoreTabSettings.isEnabled(tag)
+                        let canDisable = scoreTabSettings.canDisable(tag)
+                        if idx > 0 {
+                            Divider().padding(.leading, 40)
+                        }
+                        HStack(spacing: 10) {
+                            ScoreTagBadge(tag: tag, enabled: enabled)
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(tag.label)
+                                    .font(.system(size: 14, weight: .medium))
+                                    .foregroundStyle(enabled ? Theme.textPrimary : Theme.textTertiary)
+                                Text(tag.sportCategory)
+                                    .font(.system(size: 11))
+                                    .foregroundStyle(Theme.textTertiary)
+                            }
+                            Spacer(minLength: 4)
+                            HStack(spacing: 4) {
+                                Button {
+                                    withAnimation(.easeInOut(duration: 0.18)) {
+                                        scoreTabSettings.moveUp(tag)
+                                    }
+                                } label: {
+                                    Image(systemName: "chevron.up")
+                                        .font(.system(size: 11, weight: .semibold))
+                                        .foregroundStyle(scoreTabSettings.canMoveUp(tag) ? Theme.textSecondary : Theme.textTertiary.opacity(0.35))
+                                        .frame(width: 26, height: 26)
+                                        .background(Theme.appBg)
+                                        .clipShape(Circle())
+                                }
+                                .buttonStyle(.plain)
+                                .disabled(!scoreTabSettings.canMoveUp(tag))
+                                .accessibilityLabel("上移\(tag.label)")
+
+                                Button {
+                                    withAnimation(.easeInOut(duration: 0.18)) {
+                                        scoreTabSettings.moveDown(tag)
+                                    }
+                                } label: {
+                                    Image(systemName: "chevron.down")
+                                        .font(.system(size: 11, weight: .semibold))
+                                        .foregroundStyle(scoreTabSettings.canMoveDown(tag) ? Theme.textSecondary : Theme.textTertiary.opacity(0.35))
+                                        .frame(width: 26, height: 26)
+                                        .background(Theme.appBg)
+                                        .clipShape(Circle())
+                                }
+                                .buttonStyle(.plain)
+                                .disabled(!scoreTabSettings.canMoveDown(tag))
+                                .accessibilityLabel("下移\(tag.label)")
+                            }
+                            Toggle("", isOn: Binding(
+                                get: { scoreTabSettings.isEnabled(tag) },
+                                set: { newVal in
+                                    withAnimation(.easeInOut(duration: 0.15)) {
+                                        scoreTabSettings.setEnabled(tag, enabled: newVal)
+                                    }
+                                }
+                            ))
+                            .labelsHidden()
+                            .tint(Theme.red)
+                            .disabled(enabled && !canDisable)
+                        }
+                        .padding(.vertical, 7)
+                    }
+                }
             }
         }
     }

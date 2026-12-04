@@ -1,5 +1,6 @@
 package com.hupux.data.repository
 
+import com.hupux.data.model.HomeRecommendBatch
 import com.hupux.data.model.HotItem
 import com.hupux.data.model.Post
 import com.hupux.data.model.TopicThreadPage
@@ -10,6 +11,20 @@ import kotlinx.coroutines.withContext
 class HomeRepository(private val scraper: HupuScraper) {
     suspend fun getPosts(): List<Post> = withContext(ioDispatcher) {
         scraper.fetchHome()
+    }
+
+    suspend fun getMobileRecommend(
+        clientId: String,
+        cookie: String = "",
+        batches: Int = 2,
+        allowFallback: Boolean = true
+    ): HomeRecommendBatch = withContext(ioDispatcher) {
+        scraper.fetchMobileRecommend(
+            clientId = clientId,
+            cookie = cookie,
+            batches = batches,
+            allowFallback = allowFallback
+        )
     }
 
     suspend fun getHotItems(): List<HotItem> = withContext(ioDispatcher) {

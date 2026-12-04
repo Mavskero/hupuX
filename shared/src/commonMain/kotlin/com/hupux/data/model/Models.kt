@@ -14,7 +14,23 @@ data class Post(
     val recommendNum: Int = 0,
     val time: String = "",
     val isVideo: Boolean = false,
-    val isVote: Boolean = false
+    val isVote: Boolean = false,
+    val hotReplyAuthor: String = "",
+    val hotReplyContent: String = "",
+    val hotReplyLights: Int = 0,
+    val videoDuration: String = "",
+    val topicId: Int = 0,
+    val visits: Int = 0
+)
+
+/** 移动端首页推荐流（games.mobileapi.hupu.com/1/8.2.10/buffer/hotList）的一批结果 */
+data class HomeRecommendBatch(
+    val posts: List<Post>,
+    /** 如「为你推荐14条新内容」 */
+    val notice: String = "",
+    val hasMore: Boolean = true,
+    /** "mobile" = 移动端推荐流；"fallback" = m.hupu.com SSR 兜底 */
+    val source: String = "mobile"
 )
 
 data class ZoneCategory(

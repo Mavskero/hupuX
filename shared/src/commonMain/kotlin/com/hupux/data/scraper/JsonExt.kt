@@ -8,6 +8,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.longOrNull
 
@@ -39,6 +40,7 @@ internal fun JsonObject.has(key: String): Boolean = this[key]?.let { it !is Json
 internal fun JsonObject.str(key: String): String? = prim(key)?.contentOrNull
 internal fun JsonObject.int_(key: String): Int? = prim(key)?.intOrNull
 internal fun JsonObject.long_(key: String): Long? = prim(key)?.longOrNull
+internal fun JsonObject.double_(key: String): Double? = prim(key)?.doubleOrNull
 internal fun JsonObject.bool_(key: String): Boolean? = prim(key)?.booleanOrNull
 
 // ── 元素级快捷方式（用于数组遍历） ─────────────────────────────────────────

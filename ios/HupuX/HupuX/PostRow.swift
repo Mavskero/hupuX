@@ -2,7 +2,7 @@
 //  PostRow.swift
 //  HupuX
 //
-//  帖子卡片，对齐安卓 HomeScreen.kt 的 PostCard（三种图片布局 + 统计行）。
+//  帖子卡片：支持单图/双图/三图/视频角标 + 移动端推荐流「亮评」预览 + 统计行。
 //
 
 import SwiftUI
@@ -14,6 +14,9 @@ struct PostRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             content
+            if !post.hotReplyContent.isEmpty {
+                hotReplyQuote
+            }
             stats
         }
         .padding(14)
@@ -39,18 +42,88 @@ struct PostRow: View {
                     }
                 }
             }
+        } else if images.count == 2 {
+            VStack(alignment: .leading, spacing: 8) {
+                title(lines: 2)
+                HStack(spacing: 6) {
+                    ForEach(Array(images.prefix(2).enumerated()), id: \.offset) { _, url in
+                        thumb(url)
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 92)
+                            .clipShape(RoundedRectangle(cornerRadius: 8))
+                    }
+                }
+            }
         } else if images.count == 1 {
             HStack(alignment: .top, spacing: 12) {
                 title(lines: 3)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 thumb(images.first)
-                    .frame(width: 80, height: 80)
+                    .frame(width: 88, height: 80)
+                    .overlay {
+                        if post.isVideo {
+                            videoOverlay
+                        }
+                    }
                     .clipShape(RoundedRectangle(cornerRadius: 10))
             }
         } else {
             title(lines: 3)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
+    }
+
+    private var videoOverlay: some View {
+        ZStack(alignment: .bottomTrailing) {
+            Color.black.opacity(0.18)
+            Image(systemName: "play.circle.fill")
+                .font(.system(size: 24))
+                .foregroundStyle(.white.opacity(0.92))
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            if !post.videoDuration.isEmpty {
+                Text(post.videoDuration)
+                    .font(.system(size: 9, weight: .semibold))
+                    .monospacedDigit()
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 4)
+                    .padding(.vertical, 1)
+                    .background(.black.opacity(0.65), in: RoundedRectangle(cornerRadius: 3))
+                    .padding(4)
+            }
+        }
+    }
+
+    private var hotReplyQuote: some View {
+        HStack(alignment: .top, spacing: 6) {
+            Text("亮评")
+                .font(.system(size: 10, weight: .bold))
+                .foregroundStyle(Theme.hot)
+                .padding(.horizontal, 5)
+                .padding(.vertical, 1)
+                .background(Theme.hot.opacity(0.12), in: RoundedRectangle(cornerRadius: 4))
+            Group {
+                if !post.hotReplyAuthor.isEmpty {
+                    Text("\(post.hotReplyAuthor)：").fontWeight(.medium).foregroundStyle(Theme.textSecondary)
+                    + Text(post.hotReplyContent).foregroundStyle(Theme.textSecondary)
+                } else {
+                    Text(post.hotReplyContent).foregroundStyle(Theme.textSecondary)
+                }
+            }
+            .font(.system(size: 12))
+            .lineLimit(2)
+            .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 4)
+            if post.hotReplyLights > 0 {
+                Text("👍 \(post.hotReplyLights)")
+                    .font(.system(size: 10))
+                    .monospacedDigit()
+                    .foregroundStyle(Theme.textTertiary)
+            }
+        }
+        .padding(.horizontal, 9)
+        .padding(.vertical, 6)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Theme.appBg.opacity(0.75), in: RoundedRectangle(cornerRadius: 8))
     }
 
     private func title(lines: Int) -> some View {
@@ -76,21 +149,31 @@ struct PostRow: View {
                     .clipShape(RoundedRectangle(cornerRadius: 4))
                     .padding(.trailing, 8)
             }
+            if !post.time.isEmpty {
+                Text(post.time)
+                    .font(.system(size: 11))
+                    .foregroundStyle(Theme.textTertiary)
+                    .padding(.trailing, 8)
+            }
             Text("💬 \(post.replies)")
                 .font(.system(size: 12))
                 .foregroundStyle(Theme.textTertiary)
                 .padding(.trailing, 10)
-            Text("🔥 \(post.lights)")
-                .font(.system(size: 12))
-                .foregroundStyle(Theme.textTertiary)
+            if post.lights > 0 {
+                Text("🔥 \(post.lights)")
+                    .font(.system(size: 12))
+                    .foregroundStyle(Theme.textTertiary)
+            }
             Spacer(minLength: 0)
         }
     }
 
     private func thumb(_ url: String?) -> some View {
-        Theme.placeholder
+        let raw = url ?? ""
+        let secure = raw.hasPrefix("http://") ? "https://" + raw.dropFirst(7) : raw
+        return Theme.placeholder
             .overlay {
-                AsyncImage(url: URL(string: url ?? "")) { phase in
+                AsyncImage(url: URL(string: secure)) { phase in
                     if let image = phase.image { image.resizable().scaledToFill() }
                 }
             }

@@ -10,6 +10,7 @@ import SwiftUI
 import Shared
 
 enum ScoreRoute: Hashable {
+    case match(MatchRoutePayload)                // 完整比赛详情页（记分牌 / BoxScore / 球队统计 / 分组球员评分 / 战报）
     case board(bizType: String, bizNo: String)   // 整场评分榜（赛程给的是条目级业务键）
     case item(bizType: String, bizNo: String)    // 单个球员 / 教练 / 裁判
 }
@@ -17,42 +18,77 @@ enum ScoreRoute: Hashable {
 // MARK: - 赛程
 
 struct ScoreView: View {
-    @State private var tag: MatchTag = .nba
+    @Environment(AppRouter.self) private var router
+    @State private var tabSettings = ScoreTabSettings.shared
+    @State private var tag: MatchTag = ScoreTabSettings.shared.visibleTags.first ?? .nba
     @State private var schedulePosition: String?
     @State private var cache: [MatchTag: MatchSchedule] = [:]   // 切 tab 不重复联网
     @State private var loading = false
     @State private var errorText: String?
 
     private var schedule: MatchSchedule? { cache[tag] }
+    private var visibleTags: [MatchTag] { tabSettings.visibleTags }
 
     var body: some View {
         AdaptiveTab(tab: .score, prompt: "选择一场比赛", symbol: "star") { layout in
             VStack(spacing: 0) {
-                RedTitleBar("评分", fillsHorizontalSafeArea: layout != .split)
+                RedTitleBar("评分", fillsHorizontalSafeArea: layout != .split) {
+                    if layout == .compact {
+                        Button { router.show(SettingsRoute()) } label: {
+                            Image(systemName: "slider.horizontal.3")
+                                .font(.system(size: 16, weight: .semibold))
+                                .foregroundStyle(.white)
+                        }
+                        .accessibilityLabel("自定义分区")
+                    }
+                }
                 if layout == .compact { tagBar }
                 content(columns: layout.feedColumns)
             }
             .background(Theme.appBg)
         } sidebar: { expanded in
-            ForEach(MatchTag.entries, id: \.self) { section in
-                SidebarRow(title: section.label, icon: "sportscourt", expanded: expanded, selected: section == tag) {
+            ForEach(visibleTags, id: \.self) { section in
+                SidebarRow(title: section.label, expanded: expanded, selected: section == tag) {
                     select(section)
+                } iconView: {
+                    ScoreTagIcon(tag: section)
                 }
             }
+            Rectangle()
+                .fill(.white.opacity(0.22))
+                .frame(height: 0.5)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 4)
+            SidebarRow(title: "自定义", icon: "slider.horizontal.3", expanded: expanded) {
+                router.show(SettingsRoute())
+            }
         }
-        .task { if schedule == nil { await load(tag) } }
+        .onChange(of: visibleTags) { _, updated in
+            if !updated.contains(tag), let first = updated.first {
+                select(first)
+            }
+        }
+        .task {
+            if !visibleTags.contains(tag), let first = visibleTags.first {
+                tag = first
+            }
+            if schedule == nil { await load(tag) }
+        }
     }
 
-    // 分区较多（12 个），横向滚动
+    // 外屏横向滚动分区条（与侧栏共享同一套自定义显示与顺序）
     private var tagBar: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 0) {
-                ForEach(MatchTag.entries, id: \.self) { t in
+                ForEach(visibleTags, id: \.self) { t in
                     let sel = t == tag
                     VStack(spacing: 5) {
-                        Text(t.label)
-                            .font(.system(size: 15, weight: sel ? .bold : .regular))
-                            .foregroundStyle(sel ? Theme.red : Theme.textSecondary)
+                        HStack(spacing: 4) {
+                            ScoreTagIcon(tag: t, size: 13)
+                            Text(t.label)
+                                .font(.system(size: 15, weight: sel ? .bold : .regular))
+                        }
+                        .foregroundStyle(sel ? Theme.red : Theme.textSecondary)
                         Capsule().fill(sel ? Theme.red : .clear).frame(width: 20, height: 3)
                     }
                     .padding(.horizontal, 12).padding(.vertical, 8)
@@ -95,11 +131,7 @@ struct ScoreView: View {
                             .padding(.horizontal, 20).padding(.top, 6)
                         LazyVGrid(columns: columns, spacing: 8) {
                             ForEach(day.matches, id: \.matchId) { match in
-                                if match.hasScore {
-                                    TabRouteLink(value: ScoreRoute.board(bizType: match.scoreBizType, bizNo: match.scoreBizNo)) {
-                                        MatchCard(match: match)
-                                    }
-                                } else {
+                                TabRouteLink(value: ScoreRoute.match(MatchRoutePayload(match: match))) {
                                     MatchCard(match: match)
                                 }
                             }
@@ -163,10 +195,19 @@ private struct MatchCard: View {
             HStack(spacing: 8) {
                 Text(match.competition).font(.system(size: 12)).foregroundStyle(Theme.textTertiary).lineLimit(1)
                 Spacer()
-                Text(match.isFinished ? match.statusDesc
-                     : Self.timeFmt.string(from: Date(timeIntervalSince1970: Double(match.startTimeMillis) / 1000)))
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(match.isFinished ? Theme.textTertiary : Theme.red)
+                if match.isLive {
+                    HStack(spacing: 4) {
+                        Circle().fill(Theme.red).frame(width: 6, height: 6)
+                        Text(match.statusDesc.isEmpty ? "进行中" : match.statusDesc)
+                    }
+                    .font(.system(size: 12, weight: .bold))
+                    .foregroundStyle(Theme.red)
+                } else {
+                    Text(match.isFinished ? match.statusDesc
+                         : Self.timeFmt.string(from: Date(timeIntervalSince1970: Double(match.startTimeMillis) / 1000)))
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(match.isFinished ? Theme.textTertiary : Theme.red)
+                }
             }
             .padding(.bottom, 10)
 
@@ -188,7 +229,7 @@ private struct MatchCard: View {
                 .padding(.vertical, 4)
             }
 
-            // 当场最高分摘要
+            // 当场最高分摘要 / 入口提示
             if match.hasScore && !match.topScoreName.isEmpty {
                 Divider().padding(.vertical, 10)
                 HStack(spacing: 8) {
@@ -204,6 +245,17 @@ private struct MatchCard: View {
                     }
                     Spacer()
                     Text(match.scoreCountText).font(.system(size: 11)).foregroundStyle(Theme.textTertiary)
+                }
+            } else if match.isBasketball || match.isFootball {
+                Divider().padding(.vertical, 8)
+                HStack(spacing: 6) {
+                    Text(match.isFinished ? "查看技术统计与球员评分" : match.isLive ? "查看实时数据与评分" : "查看比赛前瞻与阵容")
+                        .font(.system(size: 11))
+                        .foregroundStyle(Theme.textTertiary)
+                    Spacer()
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(Theme.textTertiary)
                 }
             }
         }
@@ -695,30 +747,49 @@ private struct RatingSheet: View {
 }
 
 // MARK: - 首页「今日比分」横条
-// 数据来自虎扑首页内联的 cardDataList，联赛覆盖比赛程接口全（含西甲/德甲/意甲等），
-// 但没有 matchId，所以只展示、不可点。
+// 数据来自虎扑首页内联的 cardDataList，联赛覆盖比赛程接口全；点击时反查赛程 matchId 打开完整比赛详情页。
 
 struct TodayScoreStrip: View {
     let matches: [HomeMatch]
+    var resolvingKey: String? = nil
+    var onSelect: ((HomeMatch) -> Void)? = nil
+
+    static func matchKey(_ m: HomeMatch) -> String {
+        "\(m.matchTime)|\(m.homeName)|\(m.awayName)"
+    }
 
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
-                ForEach(Array(matches.enumerated()), id: \.offset) { _, m in chip(m) }
+                ForEach(Array(matches.enumerated()), id: \.offset) { _, m in
+                    let key = Self.matchKey(m)
+                    let busy = resolvingKey == key
+                    Button {
+                        onSelect?(m)
+                    } label: {
+                        chip(m, loading: busy)
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(resolvingKey != nil)
+                }
             }
             .padding(.horizontal, 14).padding(.vertical, 2)
         }
         .clipped()
     }
 
-    private func chip(_ m: HomeMatch) -> some View {
+    private func chip(_ m: HomeMatch, loading: Bool) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 4) {
                 Text(m.leagueType).font(.system(size: 10)).foregroundStyle(Theme.textTertiary).lineLimit(1)
                 Spacer(minLength: 0)
-                Text(m.hasScore ? m.status : timeText(m.desc))
-                    .font(.system(size: 10))
-                    .foregroundStyle(m.hasScore ? Theme.textTertiary : Theme.red)
+                if loading {
+                    ProgressView().scaleEffect(0.6).frame(width: 12, height: 12)
+                } else {
+                    Text(m.hasScore ? m.status : timeText(m.desc))
+                        .font(.system(size: 10))
+                        .foregroundStyle(m.hasScore ? Theme.textTertiary : Theme.red)
+                }
             }
             .padding(.bottom, 2)
             teamLine(m.homeLogo, m.homeName, m.homeScore)
@@ -754,9 +825,10 @@ private func placeholder(_ text: String) -> some View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
 }
 
-/// 队徽默认 fit，头像 fill
-private func logo(_ url: String, size: CGFloat, fill: Bool = false) -> some View {
-    AsyncImage(url: URL(string: url)) { phase in
+/// 队徽默认 fit，头像 fill；自动将虎扑返回的 http:// 升级为 https:// 以通过 iOS ATS。
+func hupuLogo(_ url: String, size: CGFloat, fill: Bool = false) -> some View {
+    let secure = url.hasPrefix("http://") ? "https://" + url.dropFirst(7) : url
+    return AsyncImage(url: URL(string: secure)) { phase in
         if case .success(let img) = phase {
             if fill { img.resizable().scaledToFill() } else { img.resizable().scaledToFit() }
         } else {
@@ -767,19 +839,31 @@ private func logo(_ url: String, size: CGFloat, fill: Bool = false) -> some View
     .clipShape(Circle())
 }
 
-private func avatarWithTeam(_ avatar: String, team: String, size: CGFloat) -> some View {
-    logo(avatar, size: size, fill: true)
+func hupuAvatarWithTeam(_ avatar: String, team: String, size: CGFloat) -> some View {
+    hupuLogo(avatar, size: size, fill: true)
         .overlay(alignment: .bottomTrailing) {
             if !team.isEmpty {
-                logo(team, size: size * 0.36)
+                hupuLogo(team, size: size * 0.36)
                     .background(Circle().fill(Theme.cardBg))
             }
         }
 }
 
-private func labelTag(_ text: String) -> some View {
+func hupuLabelTag(_ text: String) -> some View {
     Text(text).font(.system(size: 10)).foregroundStyle(Theme.red)
         .padding(.horizontal, 6).padding(.vertical, 2)
         .background(Theme.red.opacity(0.08))
         .clipShape(Capsule())
+}
+
+private func logo(_ url: String, size: CGFloat, fill: Bool = false) -> some View {
+    hupuLogo(url, size: size, fill: fill)
+}
+
+private func avatarWithTeam(_ avatar: String, team: String, size: CGFloat) -> some View {
+    hupuAvatarWithTeam(avatar, team: team, size: size)
+}
+
+private func labelTag(_ text: String) -> some View {
+    hupuLabelTag(text)
 }

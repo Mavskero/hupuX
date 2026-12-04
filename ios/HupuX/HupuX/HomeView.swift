@@ -2,7 +2,9 @@
 //  HomeView.swift
 //  HupuX
 //
-//  首页，对齐安卓 HomeScreen.kt：红色渐变顶栏 + 推荐/热榜/关注 tab，推荐流顶部有今日比分横条。
+//  首页：红色渐变顶栏 + 推荐/热榜/关注 tab。
+//  推荐流接入虎扑官方移动端推荐机制（buffer/hotList）：下拉刷新插入新推荐并提示「为你推荐 N 条新内容」，
+//  上拉无限加载更多，支持亮评预览与视频卡片；顶部「今日比分」横条支持点击反查赛程进入完整比赛详情页。
 //
 
 import SwiftUI
@@ -12,6 +14,9 @@ struct HomeView: View {
     @Environment(AppRouter.self) private var router
     @State private var posts: [Post] = []
     @State private var loading = false
+    @State private var loadingMore = false
+    @State private var hasMoreRecommend = true
+    @State private var recommendNotice: String?
     @State private var errorText: String?
 
     @State private var hotItems: [HotItem] = []
@@ -30,6 +35,7 @@ struct HomeView: View {
     @State private var homeMatches: [HomeMatch] = []
     @State private var lastMatchFetch: Date?
     @State private var matchFetching = false
+    @State private var resolvingMatchKey: String?
     @Environment(\.scenePhase) private var scenePhase
 
     private let feedInset: CGFloat = 14
@@ -85,7 +91,7 @@ struct HomeView: View {
                 router.show(SettingsRoute())
             }
         }
-        .task { if posts.isEmpty { await load() } }
+        .task { if posts.isEmpty { await loadInitialRecommend() } }
         .task { await refreshHomeMatches() }
         .task(id: router.followedZonesVersion) {
             await refreshFollowedZones()
@@ -111,11 +117,24 @@ struct HomeView: View {
 
     private func header(layout: TabLayout) -> some View {
         VStack(spacing: 12) {
-            HStack {
+            HStack(spacing: 12) {
                 Text("虎扑")
                     .font(.system(size: 24, weight: .heavy))
                     .foregroundStyle(.white)
                 Spacer()
+                if selectedFeed == .recommended && !posts.isEmpty {
+                    Button {
+                        Task { await refreshRecommend() }
+                    } label: {
+                        Image(systemName: "arrow.clockwise")
+                            .font(.system(size: 17, weight: .semibold))
+                            .rotationEffect(.degrees(loading ? 360 : 0))
+                            .animation(loading ? .linear(duration: 0.8).repeatForever(autoreverses: false) : .default, value: loading)
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(loading)
+                    .accessibilityLabel("换一批推荐")
+                }
                 if layout == .compact {
                     Button { ThemeSettings.shared.toggle() } label: {
                         Image(systemName: ThemeSettings.shared.amoled ? "sun.max" : "moon.fill")
@@ -178,52 +197,122 @@ struct HomeView: View {
 
     @ViewBuilder private func recommendFeed(columns: [GridItem]) -> some View {
         if loading && posts.isEmpty {
-            ProgressView("加载中…").frame(maxWidth: .infinity, maxHeight: .infinity)
-        } else if let errorText {
+            ProgressView("加载推荐中…").frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else if let errorText, posts.isEmpty {
             VStack(spacing: 12) {
                 Text("加载失败").font(.headline).foregroundStyle(Theme.textPrimary)
                 Text(errorText).font(.caption).foregroundStyle(Theme.textSecondary)
                     .multilineTextAlignment(.center)
-                Button("重试") { Task { await load() } }.foregroundStyle(Theme.red)
+                Button("重试") { Task { await loadInitialRecommend() } }.foregroundStyle(Theme.red)
             }
             .padding().frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
             ScrollView {
+                if let notice = recommendNotice {
+                    Text(notice)
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(Theme.red)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 6)
+                        .background(Theme.red.opacity(0.1), in: Capsule())
+                        .padding(.top, 10)
+                        .transition(.move(edge: .top).combined(with: .opacity))
+                }
                 if !homeMatches.isEmpty {
                     // The horizontal score strip supplies its own card insets.
-                    TodayScoreStrip(matches: homeMatches)
-                        .padding(.horizontal, -feedInset)
-                        .padding(.top, 10)
+                    TodayScoreStrip(
+                        matches: homeMatches,
+                        resolvingKey: resolvingMatchKey,
+                        onSelect: { match in
+                            Task { await openHomeMatch(match) }
+                        }
+                    )
+                    .padding(.horizontal, -feedInset)
+                    .padding(.top, 10)
                 }
                 HomeBanner(posts: bannerPosts)
                 LazyVGrid(columns: columns, spacing: 10) {
-                    ForEach(posts, id: \.tid) { post in
+                    ForEach(Array(posts.enumerated()), id: \.element.tid) { idx, post in
                         TabRouteLink(value: PostRoute(tid: post.tid)) {
                             PostRow(post: post)
                         }
                         .buttonStyle(.plain)
+                        .id(post.tid)
+                        .onAppear {
+                            if hasMoreRecommend && idx >= posts.count - 4 {
+                                Task { await loadMoreRecommend() }
+                            }
+                        }
                     }
                 }
                 .scrollTargetLayout()
-                .padding(.vertical, 10)
+                .padding(.top, 10)
+
+                // 上拉无限推荐底部状态
+                if loadingMore {
+                    HStack(spacing: 8) {
+                        ProgressView()
+                        Text("正在为你推荐更多内容…")
+                            .font(.system(size: 12))
+                            .foregroundStyle(Theme.textTertiary)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 16)
+                } else if hasMoreRecommend {
+                    Button {
+                        Task { await loadMoreRecommend() }
+                    } label: {
+                        Text("加载更多推荐")
+                            .font(.system(size: 13, weight: .medium))
+                            .foregroundStyle(Theme.textSecondary)
+                            .padding(.horizontal, 18)
+                            .padding(.vertical, 8)
+                            .background(Theme.cardBg, in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 14)
+                } else {
+                    Text("暂时没有更多推荐了，下拉换一批")
+                        .font(.system(size: 12))
+                        .foregroundStyle(Theme.textTertiary)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 16)
+                }
             }
             // Include the inset in the scroll view's coordinates when restoring a post.
             .contentMargins(.horizontal, feedInset, for: .scrollContent)
             .scrollPosition(id: $recommendPosition)
-            .refreshable { await load() }
+            .refreshable {
+                await refreshRecommend()
+                await refreshHomeMatches(force: true)
+            }
         }
     }
 
     /// 今日比分是锦上添花：失败静默留空，也不记时间，下次回前台还能立刻重试。2 分钟内不重复拉（同安卓）
-    private func refreshHomeMatches() async {
+    private func refreshHomeMatches(force: Bool = false) async {
         guard !matchFetching else { return }
-        if let last = lastMatchFetch, Date().timeIntervalSince(last) < 120 { return }
+        if !force, let last = lastMatchFetch, Date().timeIntervalSince(last) < 120 { return }
         matchFetching = true
         if let list = try? await Deps.shared.matchScraper.fetchHomeMatches(limit: 30) {
             homeMatches = list
             lastMatchFetch = Date()
         }
         matchFetching = false
+    }
+
+    /// 点击首页「今日比分」卡片：反查赛程 matchId 打开完整比赛详情页（查不到则进入比分预览兜底页）。
+    private func openHomeMatch(_ homeMatch: HomeMatch) async {
+        let key = TodayScoreStrip.matchKey(homeMatch)
+        guard resolvingMatchKey == nil else { return }
+        resolvingMatchKey = key
+        defer { resolvingMatchKey = nil }
+        if let resolved = try? await Deps.shared.matchScraper.resolveHomeMatch(homeMatch: homeMatch) {
+            router.show(ScoreRoute.match(MatchRoutePayload(match: resolved)))
+        } else {
+            router.show(ScoreRoute.match(MatchRoutePayload(fallbackHomeMatch: homeMatch)))
+        }
     }
 
     @ViewBuilder private func followedFeed(columns: [GridItem]) -> some View {
@@ -315,15 +404,85 @@ struct HomeView: View {
         return "\(heat)"
     }
 
-    private func load() async {
+    // MARK: 移动端推荐流加载（首次 / 下拉刷新 / 上拉无限加载）
+
+    private func loadInitialRecommend() async {
+        guard !loading else { return }
         loading = true
         errorText = nil
         do {
-            posts = try await Deps.shared.homeRepository.getPosts().unique(by: \.tid)
+            let batch = try await Deps.shared.homeRepository.getMobileRecommend(
+                clientId: Deps.shared.cookieStorage.mobileClientId,
+                cookie: Deps.shared.cookieStorage.effectiveCookie,
+                batches: 3,
+                allowFallback: true
+            )
+            posts = batch.posts.unique(by: \.tid)
+            hasMoreRecommend = batch.hasMore
         } catch {
             errorText = error.localizedDescription
         }
         loading = false
+    }
+
+    /// 下拉刷新 / 点顶栏刷新：拉取新推荐并插入顶部（对齐虎扑官方 App「为你推荐 N 条新内容」体验）
+    private func refreshRecommend() async {
+        guard !loading else { return }
+        loading = true
+        errorText = nil
+        do {
+            let batch = try await Deps.shared.homeRepository.getMobileRecommend(
+                clientId: Deps.shared.cookieStorage.mobileClientId,
+                cookie: Deps.shared.cookieStorage.effectiveCookie,
+                batches: 2,
+                allowFallback: posts.isEmpty
+            )
+            let existing = Set(posts.map(\.tid))
+            let fresh = batch.posts.unique(by: \.tid).filter { !existing.contains($0.tid) }
+            if !fresh.isEmpty {
+                posts = fresh + posts
+                showRecommendNotice("为你推荐 \(fresh.count) 条新内容")
+            } else if posts.isEmpty {
+                posts = batch.posts.unique(by: \.tid)
+                if !batch.notice.isEmpty { showRecommendNotice(batch.notice) }
+            } else {
+                showRecommendNotice(batch.notice.isEmpty ? "已是最新推荐" : batch.notice)
+            }
+            hasMoreRecommend = batch.hasMore
+        } catch {
+            if posts.isEmpty { errorText = error.localizedDescription }
+        }
+        loading = false
+    }
+
+    /// 上拉无限加载更多推荐
+    private func loadMoreRecommend() async {
+        guard !loading && !loadingMore && hasMoreRecommend else { return }
+        loadingMore = true
+        if let batch = try? await Deps.shared.homeRepository.getMobileRecommend(
+            clientId: Deps.shared.cookieStorage.mobileClientId,
+            cookie: Deps.shared.cookieStorage.effectiveCookie,
+            batches: 2,
+            allowFallback: false
+        ) {
+            let existing = Set(posts.map(\.tid))
+            let fresh = batch.posts.unique(by: \.tid).filter { !existing.contains($0.tid) }
+            if !fresh.isEmpty {
+                posts += fresh
+            }
+            hasMoreRecommend = batch.hasMore && !fresh.isEmpty
+        }
+        loadingMore = false
+    }
+
+    private func showRecommendNotice(_ text: String) {
+        withAnimation(.easeInOut(duration: 0.2)) { recommendNotice = text }
+        Task {
+            try? await Task.sleep(for: .seconds(2.4))
+            withAnimation(.easeInOut(duration: 0.2)) {
+                if recommendNotice == text { recommendNotice = nil }
+            }
+        }
     }
 
     private func loadHot() async {

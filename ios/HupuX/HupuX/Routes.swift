@@ -67,6 +67,7 @@ extension View {
             }
             .navigationDestination(for: ScoreRoute.self) { route in
                 switch route {
+                case .match(let payload): MatchDetailView(payload: payload)
                 case .board(let t, let n): ScoreBoardView(bizType: t, bizNo: n)
                 case .item(let t, let n):  ScoreItemView(bizType: t, bizNo: n)
                 }
