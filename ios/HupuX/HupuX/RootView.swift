@@ -38,6 +38,33 @@ struct RootView: View {
         .onChange(of: router.selectedTab) {
             if router.selectedTab == .profile { Task { await session.refreshUnreadCount() } }
         }
+        .background(EdgeBackInstaller().frame(width: 0, height: 0).accessibilityHidden(true))
+        .onChange(of: edgeBackState, initial: true) { updateEdgeBackRoot() }
+    }
+
+    /// What Android-style Back does at the root depends on these.
+    private var edgeBackState: [AnyHashable] {
+        [router.selectedTab, layout == .split, layout == .portrait && router.sidebarExpanded, router.canPop]
+    }
+
+    private func updateEdgeBackRoot() {
+        let router = router
+        EdgeBackRoot.goHome = router.selectedTab == .home ? nil : {
+            router.sidebarExpanded = false
+            router.selectedTab = .home
+        }
+        EdgeBackRoot.refreshHome = {
+            router.homeBackRefresh += 1
+            // After HomeView has dropped its remembered position.
+            DispatchQueue.main.async { EdgeBackScroll.scrollMainListToTop() }
+        }
+        EdgeBackRoot.closeDrawer = layout == .portrait && router.sidebarExpanded ? {
+            withAnimation(.easeInOut(duration: 0.22)) { router.sidebarExpanded = false }
+        } : nil
+        let tab = router.selectedTab
+        EdgeBackRoot.closeDetail = layout == .split && router.canPop ? {
+            withAnimation(.easeInOut(duration: 0.25)) { router.popToRoot(tab) }
+        } : nil
     }
 
     /// Only inner portrait puts the status items over the red header. On the outer screen they sit in the

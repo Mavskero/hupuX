@@ -24,11 +24,25 @@ struct SettingsView: View {
     @State private var hasUpdate = false
     @State private var releaseUrl = "https://github.com/bidabrain/hupuX/releases/latest"
 
+    // 安卓式侧滑返回
+    @AppStorage(EdgeBackPreferences.enabledKey) private var edgeBackEnabled = true
+    @AppStorage(EdgeBackPreferences.widthKey(.outer, .left))
+    private var outerLeftWidth = EdgeBackPreferences.defaultWidth(.outer, .left)
+    @AppStorage(EdgeBackPreferences.widthKey(.outer, .right))
+    private var outerRightWidth = EdgeBackPreferences.defaultWidth(.outer, .right)
+    @AppStorage(EdgeBackPreferences.widthKey(.inner, .left))
+    private var innerLeftWidth = EdgeBackPreferences.defaultWidth(.inner, .left)
+    @AppStorage(EdgeBackPreferences.widthKey(.inner, .right))
+    private var innerRightWidth = EdgeBackPreferences.defaultWidth(.inner, .right)
+    @AppStorage(EdgeBackPreferences.hapticsKey) private var edgeBackHaptics = true
+    @AppStorage(EdgeBackPreferences.triggerKey) private var edgeBackTrigger = EdgeBackPreferences.defaultTrigger
+    @AppStorage(EdgeBackPreferences.sidesKey) private var edgeBackSides = EdgeBackSides.both.rawValue
 
     var body: some View {
         ScrollView {
             VStack(spacing: 12) {
                 statusCard
+                edgeBackCard
                 scoreSidebarCard
                 cookieCard
                 signatureCard
@@ -51,6 +65,88 @@ struct SettingsView: View {
                 Text(session.isLoggedIn ? "已登录" : "未登录")
                     .font(.system(size: 14, weight: .semibold))
                     .foregroundStyle(session.isLoggedIn ? Theme.red : Theme.textTertiary)
+            }
+        }
+    }
+
+    private func edgeWidth(_ screen: EdgeBackScreen, _ side: EdgeBackSide) -> Binding<Double> {
+        switch (screen, side) {
+        case (.outer, .left): $outerLeftWidth
+        case (.outer, .right): $outerRightWidth
+        case (.inner, .left): $innerLeftWidth
+        case (.inner, .right): $innerRightWidth
+        }
+    }
+
+    private var edgeBackCard: some View {
+        card {
+            VStack(alignment: .leading, spacing: 12) {
+                Toggle(isOn: $edgeBackEnabled) {
+                    Text("侧滑返回")
+                        .font(.system(size: 16, weight: .bold))
+                        .foregroundStyle(Theme.textPrimary)
+                }
+                .tint(Theme.red)
+
+                if edgeBackEnabled {
+                    Picker("边缘", selection: $edgeBackSides) {
+                        ForEach(EdgeBackSides.allCases) { side in
+                            Text(side.title).tag(side.rawValue)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+
+                    ForEach(EdgeBackScreen.allCases) { screen in
+                        ForEach(EdgeBackSide.allCases) { side in
+                            if side == .left ? edgeBackSides != EdgeBackSides.right.rawValue
+                                             : edgeBackSides != EdgeBackSides.left.rawValue {
+                                EdgeWidthSlider(screen: screen, side: side, value: edgeWidth(screen, side),
+                                                range: EdgeBackPreferences.widths)
+                                    .font(.system(size: 14))
+                                    .foregroundStyle(Theme.textPrimary)
+                                    .tint(Theme.red)
+                            }
+                        }
+                    }
+
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack {
+                            Text("触发距离")
+                            Spacer(minLength: 8)
+                            Text("\(Int(edgeBackTrigger.rounded())) pt")
+                                .foregroundStyle(.secondary)
+                                .monospacedDigit()
+                        }
+                        .font(.system(size: 14))
+                        .foregroundStyle(Theme.textPrimary)
+                        Slider(value: $edgeBackTrigger, in: EdgeBackPreferences.triggers, step: 1)
+                            .tint(Theme.red)
+                            .accessibilityLabel("侧滑返回触发距离")
+                            .accessibilityValue("\(Int(edgeBackTrigger.rounded())) 点")
+                    }
+
+                    HStack {
+                        Toggle("到位时震动", isOn: $edgeBackHaptics)
+                            .font(.system(size: 14))
+                            .foregroundStyle(Theme.textPrimary)
+                            .tint(Theme.red)
+                    }
+
+                    Button("恢复默认宽度和距离") {
+                        EdgeBackPreferences.resetWidths()
+                        outerLeftWidth = EdgeBackPreferences.defaultWidth(.outer, .left)
+                        outerRightWidth = EdgeBackPreferences.defaultWidth(.outer, .right)
+                        innerLeftWidth = EdgeBackPreferences.defaultWidth(.inner, .left)
+                        innerRightWidth = EdgeBackPreferences.defaultWidth(.inner, .right)
+                        edgeBackTrigger = EdgeBackPreferences.defaultTrigger
+                    }
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(Theme.red)
+                }
+
+                Text("像安卓的返回手势：从屏幕左边缘或右边缘向内滑，依次收起键盘、关闭图片和弹出页、收起侧栏、返回上一页；在发现、评分、搜索、我的页面回到首页；在首页最上级回到顶部并刷新，之后 3 秒内再滑一次退出。内屏横屏分栏时，左边缘直接关闭右侧详情，右边缘在详情里逐级返回。\n\n侧滑区域宽度按左右、内外屏分开设置（内屏指 iPhone Duo 展开后的大屏，iPad 也用这一组）；内屏左侧默认宽 40%，留出保护壳边框。拖动滑杆时屏幕边缘会显示一层半透明区域，就是当前的感应宽度。触发距离是手指向内滑多远松手才返回（窄窗格按比例缩短），默认 75 pt。")
+                    .font(.system(size: 12))
+                    .foregroundStyle(Theme.textTertiary)
             }
         }
     }

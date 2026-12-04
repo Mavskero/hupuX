@@ -128,6 +128,7 @@ struct ImageViewer: View {
 
     private func panGesture(width: CGFloat) -> some Gesture {
         DragGesture(minimumDistance: 12, coordinateSpace: .global)
+            .notingSwipeTapGuard()
             .updating($dismissOffset) { value, state, transaction in
                 let translation = value.translation
                 guard scale <= 1.05, BackSwipe.isRightward(translation.width, translation.height) else { return }

@@ -9,6 +9,8 @@ final class AppRouter {
     var selectedTab: AppTab = .home
     var sidebarExpanded = false
     var followedZonesVersion = 0
+    /// Bumped by Android-style Back at the root of 首页: refresh the feed.
+    var homeBackRefresh = 0
     private var paths = Dictionary(uniqueKeysWithValues: AppTab.allCases.map { ($0, NavigationPath()) })
     /// The list item whose detail is at the bottom of each tab's stack, for highlighting in the split list.
     private(set) var selection: [AppTab: AnyHashable] = [:]

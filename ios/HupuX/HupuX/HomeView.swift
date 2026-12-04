@@ -101,6 +101,36 @@ struct HomeView: View {
         .onChange(of: scenePhase) {
             if scenePhase == .active { Task { await refreshHomeMatches() } }
         }
+        .onChange(of: router.homeBackRefresh) {
+            Task { await refreshSelectedFeed() }
+        }
+    }
+
+    /// Android-style Back at the root of 首页 (the list is already scrolled to the top).
+    private func refreshSelectedFeed() async {
+        // The list is scrolled to the top outside SwiftUI: drop the remembered
+        // post, or SwiftUI scrolls back to it as soon as the layout changes.
+        clearFeedPosition()
+        switch selectedFeed {
+        case .recommended:
+            await refreshRecommend()
+            await refreshHomeMatches(force: true)
+        case .hot: await loadHot()
+        case .followed: await loadFollowed()
+        }
+        // New posts go in above the remembered position, which keeps the old
+        // post in view: go to the top again once they are in.
+        try? await Task.sleep(for: .milliseconds(150))
+        clearFeedPosition()
+        EdgeBackScroll.scrollMainListToTop()
+    }
+
+    private func clearFeedPosition() {
+        switch selectedFeed {
+        case .recommended: recommendPosition = nil
+        case .hot: hotPosition = nil
+        case .followed: followedPosition = nil
+        }
     }
 
     private func select(_ feed: Feed) {
