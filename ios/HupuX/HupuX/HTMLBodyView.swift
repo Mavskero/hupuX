@@ -24,6 +24,7 @@ struct HTMLBodyView: UIViewRepresentable {
         ucc.add(messages, name: "bodySize")
         ucc.addUserScript(WKUserScript(source: Self.bodyScript, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
         let wv = WKWebView(frame: .zero, configuration: config)
+        EdgeBackMedia.register(wv)
         wv.scrollView.isScrollEnabled = false
         wv.isOpaque = false
         wv.backgroundColor = .clear

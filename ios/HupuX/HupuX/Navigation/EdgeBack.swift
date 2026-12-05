@@ -1,6 +1,7 @@
 import AVKit
 import SwiftUI
 import UIKit
+import WebKit
 import UIKit.UIGestureRecognizerSubclass
 
 // Android-style Back, as in the other Mavskero forks (PureTieba, LiLite,
@@ -164,12 +165,63 @@ enum EdgeBackPolicy {
     /// split layout shows a detail).
     static var closeDetail: (() -> Void)?
     /// Until when one more Back leaves the app.
-    static var exitArmedUntil: Date?
-
-    static var exitArmed: Bool {
-        guard let exitArmedUntil else { return false }
-        return Date() < exitArmedUntil
+    static var exitArmedUntil: Date? {
+        didSet { if exitArmedUntil == nil { EdgeBackToast.dismiss() } }
     }
+    /// The touch that armed the exit (see `EdgeBackTouchCounter`).
+    static var exitArmedTouch = 0
+
+    /// One more swipe leaves only if it is the very next thing the person does after the
+    /// refresh: within the time window, and with no other touch (a tap, a scroll, opening a
+    /// page) in between. The swipe itself is the one touch allowed after the refresh.
+    static var exitArmed: Bool {
+        guard let exitArmedUntil, Date() < exitArmedUntil,
+              EdgeBackTouchCounter.count == exitArmedTouch + 1 else { return false }
+        return true
+    }
+
+    /// Anything that moves the app elsewhere calls this: the next swipe is a fresh start.
+    static func disarmExit() {
+        if exitArmedUntil != nil { exitArmedUntil = nil }
+    }
+}
+
+/// Counts touch sequences in the app's windows, without taking part in them, so the
+/// double-swipe exit can tell whether anything happened between the two swipes.
+final class EdgeBackTouchCounter: UIGestureRecognizer, UIGestureRecognizerDelegate {
+    @MainActor static var count = 0
+
+    @MainActor static func install(on window: UIWindow) {
+        guard window.gestureRecognizers?.contains(where: { $0 is EdgeBackTouchCounter }) != true else { return }
+        window.addGestureRecognizer(EdgeBackTouchCounter())
+    }
+
+    init() {
+        super.init(target: nil, action: nil)
+        delegate = self
+        cancelsTouchesInView = false
+        delaysTouchesBegan = false
+        delaysTouchesEnded = false
+    }
+
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
+        // A new sequence starts when every finger on the screen is new.
+        if (event.allTouches ?? touches).allSatisfy({ $0.phase == .began }) {
+            MainActor.assumeIsolated {
+                Self.count += 1
+                // A second touch since the refresh: the exit offer is over, and its hint goes.
+                if EdgeBackRoot.exitArmedUntil != nil, Self.count > EdgeBackRoot.exitArmedTouch + 1 {
+                    EdgeBackRoot.disarmExit()
+                }
+            }
+        }
+        state = .failed
+    }
+
+    func gestureRecognizer(_ gesture: UIGestureRecognizer,
+                           shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
+    override func canPrevent(_ prevented: UIGestureRecognizer) -> Bool { false }
+    override func canBePrevented(by preventing: UIGestureRecognizer) -> Bool { false }
 }
 
 /// Stacks whose Back is switched off for a moment (a write in progress).
@@ -203,6 +255,13 @@ enum EdgeBackPolicy {
 
     /// The step Back takes in `window` for a swipe that went down at `point`.
     static func resolve(in window: UIWindow, at point: CGPoint) -> EdgeBackStep? {
+        // A window other than the app's own is a full-screen video: Back closes it.
+        if let main = EdgeBackMedia.mainWindow, window !== main {
+            return .action { EdgeBackMedia.closeFullScreenVideo(in: window) }
+        }
+        if let player = EdgeBackMedia.presentedPlayer(in: window) {
+            return .action { player.dismiss(animated: true) }
+        }
         if let responder = UIResponder.edgeBackFirstResponder(), responder is UITextInput,
            let view = responder as? UIView, view.window === window {
             return .keyboard(responder)
@@ -283,6 +342,10 @@ enum EdgeBackPolicy {
 
     func perform() {
         switch self {
+        case .refresh, .exit: break
+        default: EdgeBackRoot.disarmExit()
+        }
+        switch self {
         case let .keyboard(responder):
             responder.resignFirstResponder()
         case let .close(closable):
@@ -307,6 +370,7 @@ enum EdgeBackPolicy {
         case let .refresh(action):
             action()
             EdgeBackRoot.exitArmedUntil = Date().addingTimeInterval(EdgeBackPolicy.exitWindow)
+            EdgeBackRoot.exitArmedTouch = EdgeBackTouchCounter.count
         case .exit:
             EdgeBackRoot.exitArmedUntil = nil
             // Back to the home screen, as Android's Back leaves the app.
@@ -340,7 +404,10 @@ struct EdgeBackInstaller: UIViewRepresentable {
 
         override func didMoveToWindow() {
             super.didMoveToWindow()
-            if let window { WindowEdgeBack.install(on: window) }
+            guard let window else { return }
+            EdgeBackMedia.mainWindow = window
+            WindowEdgeBack.install(on: window)
+            WindowEdgeBack.installOnNewWindows()
         }
     }
 }
@@ -363,10 +430,30 @@ struct EdgeBackInstaller: UIViewRepresentable {
         )
         window.addGestureRecognizer(pan)
         window.addGestureRecognizer(SwipeTapGuard())
+        EdgeBackTouchCounter.install(on: window)
         objc_setAssociatedObject(window, &key, back, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
     }
 
     private init(window: UIWindow) { self.window = window }
+
+    private nonisolated(unsafe) static var windowObserver: NSObjectProtocol?
+
+    /// Video played from a post goes full screen in a window of its own (WebKit's player):
+    /// Back must work there too, so every window that shows up gets it.
+    static func installOnNewWindows() {
+        guard windowObserver == nil else { return }
+        windowObserver = NotificationCenter.default.addObserver(
+            forName: UIWindow.didBecomeVisibleNotification, object: nil, queue: .main
+        ) { note in
+            MainActor.assumeIsolated {
+                guard let window = note.object as? UIWindow,
+                      String(describing: type(of: window)).contains("Keyboard") == false,
+                      String(describing: type(of: window)).contains("TextEffects") == false
+                else { return }
+                install(on: window)
+            }
+        }
+    }
 
     private func prepare(at point: CGPoint) -> Bool {
         // A pop whose transition ended without calling back would leave its
@@ -946,6 +1033,13 @@ extension Gesture where Value == DragGesture.Value {
 @MainActor enum EdgeBackToast {
     private static weak var current: UIView?
 
+    /// Takes the message away at once (the thing it announced no longer holds).
+    static func dismiss() {
+        guard let label = current else { return }
+        current = nil
+        UIView.animate(withDuration: 0.15, animations: { label.alpha = 0 }) { _ in label.removeFromSuperview() }
+    }
+
     static func show(_ text: String, in window: UIWindow, for duration: TimeInterval) {
         current?.removeFromSuperview()
         let label = PaddedLabel()
@@ -1226,5 +1320,36 @@ struct EdgeWidthSlider: View {
         guard let best else { return }
         let top = CGPoint(x: best.contentOffset.x, y: -best.adjustedContentInset.top)
         best.setContentOffset(top, animated: !UIAccessibility.isReduceMotionEnabled)
+    }
+}
+
+
+// MARK: - Full-screen video
+
+/// Video in a post plays in WebKit's own full-screen player, which lives in a window of its
+/// own; Back closes it the way its Done button does.
+@MainActor enum EdgeBackMedia {
+    static weak var mainWindow: UIWindow?
+    private static let webViews = NSHashTable<WKWebView>.weakObjects()
+
+    static func register(_ webView: WKWebView) { webViews.add(webView) }
+
+    static func closeFullScreenVideo(in window: UIWindow) {
+        for webView in webViews.allObjects {
+            webView.closeAllMediaPresentations {}
+        }
+        // A player controller shown in that window (not WebKit's): dismiss it.
+        if let root = window.rootViewController {
+            var top = root
+            while let next = top.presentedViewController { top = next }
+            if top !== root { top.dismiss(animated: true) }
+        }
+    }
+
+    /// A system video player presented over the app's own window.
+    static func presentedPlayer(in window: UIWindow) -> UIViewController? {
+        guard var top = window.rootViewController else { return nil }
+        while let next = top.presentedViewController, next.isBeingDismissed == false { top = next }
+        return top is AVPlayerViewController ? top : nil
     }
 }

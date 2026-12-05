@@ -37,6 +37,58 @@ struct PostDetailView: View {
         case body, comments, comment(String)
     }
 
+    /// What a layout change must not lose (see `LayoutHandoff`).
+    private struct Handoff {
+        var detail: PostDetail?
+        var desktop: DesktopRepliesPage?
+        var comments: [Comment]
+        var likedPids: Set<String>
+        var isCollected: Bool
+        var isRecommended: Bool
+        var bodyHeight: CGFloat
+        var scrollPosition: PostScrollTarget?
+        var sortMode: Int
+        var commentPage: Int
+        var hasMoreComments: Bool
+    }
+
+    /// Set when the page was rebuilt from a layout change: it shows what it had, without reloading.
+    @State private var restored = false
+
+    init(tid: String) {
+        self.tid = tid
+        if let h = LayoutHandoff.shared.restore(Handoff.self, for: "post.\(tid)"), h.detail != nil {
+            _detail = State(initialValue: h.detail)
+            _desktop = State(initialValue: h.desktop)
+            _comments = State(initialValue: h.comments)
+            _likedPids = State(initialValue: h.likedPids)
+            _isCollected = State(initialValue: h.isCollected)
+            _isRecommended = State(initialValue: h.isRecommended)
+            _bodyHeight = State(initialValue: h.bodyHeight)
+            _scrollPosition = State(initialValue: h.scrollPosition)
+            _sortMode = State(initialValue: h.sortMode)
+            _commentPage = State(initialValue: h.commentPage)
+            _hasMoreComments = State(initialValue: h.hasMoreComments)
+            _loading = State(initialValue: false)
+            _restored = State(initialValue: true)
+        }
+    }
+
+    private var handoffTrigger: [AnyHashable] {
+        [detail != nil, desktop != nil, comments.count, likedPids, isCollected, isRecommended,
+         bodyHeight, scrollPosition, sortMode, commentPage, hasMoreComments]
+    }
+
+    private func saveHandoff() {
+        guard detail != nil else { return }
+        LayoutHandoff.shared.save(Handoff(
+            detail: detail, desktop: desktop, comments: comments, likedPids: likedPids,
+            isCollected: isCollected, isRecommended: isRecommended, bodyHeight: bodyHeight,
+            scrollPosition: scrollPosition, sortMode: sortMode, commentPage: commentPage,
+            hasMoreComments: hasMoreComments
+        ), for: "post.\(tid)")
+    }
+
     private var loggedIn: Bool { Deps.shared.cookieStorage.isLoggedIn }
     private var fid: String { desktop?.fid ?? "" }
     private var canInteract: Bool { !fid.isEmpty }
@@ -119,7 +171,8 @@ struct PostDetailView: View {
             }
         }
         .fullScreenCover(item: $viewerImage) { ImageViewer(url: $0.url) }
-        .task { await load() }
+        .task { if !restored { await load() } }
+        .onChange(of: handoffTrigger) { saveHandoff() }
     }
 
     private func openSubReplies(_ comment: Comment) {

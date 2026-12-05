@@ -19,6 +19,47 @@ import Shared
 @MainActor
 @Observable
 final class HomeChannelStore {
+    /// One store for the app's life, so the channel, feeds and positions outlive a window rebuild.
+    static let shared = HomeChannelStore()
+
+    /// The channel on show; kept here so folding, unfolding or rotating never moves it.
+    var selectedChannel: HomeChannel = .nba
+
+    /// Each channel's list position: the id of the item at its top.
+    var scrollAnchors: [HomeChannel: String] = [:]
+    var hotAnchor: Int64?
+    /// Channels being refreshed: their lists go to the top, so new items show instead of
+    /// being held above the remembered item.
+    private(set) var refreshingToTop: Set<HomeChannel> = []
+
+    func anchorBinding(_ channel: HomeChannel) -> Binding<String?> {
+        Binding {
+            self.scrollAnchors[channel]
+        } set: { value in
+            guard !self.refreshingToTop.contains(channel) else { return }
+            self.scrollAnchors[channel] = value
+        }
+    }
+
+    var hotAnchorBinding: Binding<Int64?> {
+        Binding {
+            self.hotAnchor
+        } set: { value in
+            guard !self.refreshingToTop.contains(.hot) else { return }
+            self.hotAnchor = value
+        }
+    }
+
+    /// Runs a refresh of `channel` with its list let go to the top.
+    func refreshToTop(_ channel: HomeChannel, _ work: () async -> Void) async {
+        refreshingToTop.insert(channel)
+        scrollAnchors[channel] = nil
+        if channel == .hot { hotAnchor = nil }
+        await work()
+        try? await Task.sleep(for: .milliseconds(300))
+        refreshingToTop.remove(channel)
+    }
+
     struct NewsFeedState {
         var items: [HomeNewsItem] = []
         var preCount: Int = 0
@@ -486,14 +527,15 @@ struct HomeView: View {
     @State private var channelPrefs = HomeChannelPreferences.shared
     @State private var recommendZones = HomeRecommendZonesStore.shared
     @State private var favoriteTeams = FavoriteTeamStore.shared
-    @State private var store = HomeChannelStore()
+    @State private var store = HomeChannelStore.shared
 
-    /// 默认落在 NBA 频道，对齐虎扑原版移动 App。
-    @State private var selectedChannel: HomeChannel = .nba
+    /// 默认落在 NBA 频道，对齐虎扑原版移动 App；当前频道存在 store 里，换屏 / 重建窗口都不会变。
+    @State private var selectedChannel: HomeChannel = HomeChannelStore.shared.selectedChannel
     @State private var followedZones: [FollowedZoneEntity] = []
     @State private var showChannelManager = false
     @State private var showRecommendZonePicker = false
     @State private var favoritePickerLeague: String?
+    @State private var compactSideInsets = EdgeInsets()
 
     private var visibleChannels: [HomeChannel] {
         channelPrefs.visibleChannels
@@ -506,6 +548,10 @@ struct HomeView: View {
             let columns = layout.feedColumns(detailOpen: detailOpen)
 
             VStack(spacing: 0) {
+                if layout == .compact {
+                    // 外屏：红色品牌顶栏（官方「虎扑 JR」字标），铺到状态栏下面。
+                    HomeBrandBar()
+                }
                 HomeChannelBar(
                     channels: visibleChannels,
                     selected: $selectedChannel,
@@ -516,9 +562,14 @@ struct HomeView: View {
                     ignoresSafeAreaEdges: layout.headerSafeAreaEdges(detailOpen: detailOpen)
                 )
 
-                // 左右滑动切换相邻频道 Tab：边缘区域由窗口级 EdgeBackPan 优先接管，绝不与侧滑返回冲突。
-                TabView(selection: $selectedChannel) {
-                    ForEach(visibleChannels) { channel in
+                // 左右滑动切换相邻频道：边缘区域由窗口级 EdgeBackPan 优先接管，绝不与侧滑返回冲突。
+                // 用按频道 id 定位的分页 ScrollView（不用分页 TabView）：屏幕宽度变化时停在原频道，
+                // 不会按偏移量重新算页码跳到别的频道。
+                // 外屏：频道内容铺满整块屏幕，底部从浮动 tab 栏下面滚过去，不再留一条空白；
+                // 分页器与每页同宽，翻页对齐。
+                GeometryReader { _ in
+                    let sideInsets = (leading: compactSideInsets.leading, trailing: compactSideInsets.trailing)
+                    ChannelPager(channels: visibleChannels, selection: $selectedChannel) { channel in
                         HomeChannelPage(
                             channel: channel,
                             columns: columns,
@@ -537,10 +588,20 @@ struct HomeView: View {
                                 favoritePickerLeague = league
                             }
                         )
-                        .tag(channel)
+                        .contentMargins(.bottom, layout == .portrait ? 110 : 0, for: .scrollContent)
+                        // 外屏左右安全区（状态栏 / tab 栏那条）：内容留边，空出的地方是白底，不再露出一条灰色空白。
+                        .contentMargins(.leading, layout == .compact ? sideInsets.leading : 0, for: .scrollContent)
+                        .contentMargins(.trailing, layout == .compact ? sideInsets.trailing : 0, for: .scrollContent)
+                        .background(layout == .compact ? Theme.cardBg : Theme.appBg, ignoresSafeAreaEdges: .all)
                     }
                 }
-                .tabViewStyle(.page(indexDisplayMode: .never))
+                .ignoresSafeArea(.container, edges: layout == .compact ? [.horizontal, .bottom] : [])
+                .background {
+                    // The side safe areas the content still keeps clear of (read before ignoring them).
+                    Color.clear.onGeometryChange(for: EdgeInsets.self) { $0.safeAreaInsets } action: {
+                        compactSideInsets = $0
+                    }
+                }
             }
             .background(Theme.appBg)
         } sidebar: { expanded in
@@ -613,11 +674,17 @@ struct HomeView: View {
                 Task { await store.refreshMatchesIfNeeded(selectedChannel, force: false) }
             }
         }
+        .onChange(of: selectedChannel) { _, channel in
+            store.selectedChannel = channel
+        }
         .onChange(of: router.homeBackRefresh) {
+            let channel = selectedChannel
             Task {
-                await store.refresh(selectedChannel)
-                try? await Task.sleep(for: .milliseconds(150))
-                EdgeBackScroll.scrollMainListToTop()
+                await store.refreshToTop(channel) {
+                    await store.refresh(channel)
+                    try? await Task.sleep(for: .milliseconds(150))
+                    EdgeBackScroll.scrollMainListToTop()
+                }
             }
         }
     }
@@ -644,6 +711,7 @@ struct HomeView: View {
 // MARK: - 单个频道页面内容
 
 private struct HomeChannelPage: View {
+    @Environment(\.tabLayout) private var layout
     let channel: HomeChannel
     let columns: [GridItem]
     let isWideUnsplit: Bool
@@ -668,7 +736,8 @@ private struct HomeChannelPage: View {
                 newsChannelPage
             }
         }
-        .background(Theme.appBg)
+        // 外屏的资讯是一行行白底列表，侧边安全区也用白底接上，看起来是一整块。
+        .background(layout == .compact ? Theme.cardBg : Theme.appBg, ignoresSafeAreaEdges: .all)
     }
 
     // MARK: 官方移动端算法资讯频道（NBA / 国际足球 / 英雄联盟 / CBA / ...）
@@ -751,6 +820,7 @@ private struct HomeChannelPage: View {
                                 }
                             }
                         }
+                        .scrollTargetLayout()
                         .padding(.horizontal, feedInset)
                     } else {
                         LazyVStack(spacing: 0) {
@@ -771,6 +841,7 @@ private struct HomeChannelPage: View {
                                 }
                             }
                         }
+                        .scrollTargetLayout()
                         .background(Theme.cardBg)
                     }
 
@@ -794,8 +865,9 @@ private struct HomeChannelPage: View {
                 }
                 .padding(.bottom, 12)
             }
+            .scrollPosition(id: store.anchorBinding(channel))
             .hupuRefreshable {
-                await store.refresh(channel)
+                await store.refreshToTop(channel) { await store.refresh(channel) }
             }
         }
     }
@@ -850,6 +922,7 @@ private struct HomeChannelPage: View {
                         }
                     }
                 }
+                .scrollTargetLayout()
                 .padding(.horizontal, feedInset)
                 .padding(.top, 10)
 
@@ -884,8 +957,9 @@ private struct HomeChannelPage: View {
                         .padding(.vertical, 16)
                 }
             }
+            .scrollPosition(id: store.anchorBinding(channel))
             .hupuRefreshable {
-                await store.refreshRecommend()
+                await store.refreshToTop(channel) { await store.refreshRecommend() }
             }
         }
     }
@@ -919,10 +993,12 @@ private struct HomeChannelPage: View {
                         }
                     }
                 }
+                .scrollTargetLayout()
                 .padding(.horizontal, feedInset)
                 .padding(.vertical, 10)
             }
-            .hupuRefreshable { await store.loadHot() }
+            .scrollPosition(id: store.hotAnchorBinding)
+            .hupuRefreshable { await store.refreshToTop(.hot) { await store.loadHot() } }
         }
     }
 
@@ -1002,6 +1078,7 @@ private struct HomeChannelPage: View {
                         }
                     }
                 }
+                .scrollTargetLayout()
                 .padding(.horizontal, feedInset)
                 .padding(.vertical, 10)
 
@@ -1009,9 +1086,74 @@ private struct HomeChannelPage: View {
                     ProgressView().padding()
                 }
             }
+            .scrollPosition(id: store.anchorBinding(channel))
             .hupuRefreshable {
-                await store.loadPostChannel(channel, reset: true)
+                await store.refreshToTop(channel) { await store.loadPostChannel(channel, reset: true) }
             }
         }
+    }
+}
+
+
+// MARK: - 频道分页器
+
+/// Pages through the home channels sideways. Unlike a paged `TabView`, it holds its place by
+/// channel id, so a change of width (folding, unfolding, rotating) keeps the channel on show.
+private struct ChannelPager<Page: View>: View {
+    let channels: [HomeChannel]
+    @Binding var selection: HomeChannel
+    @ViewBuilder var page: (HomeChannel) -> Page
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var position: HomeChannel?
+
+    var body: some View {
+        ScrollView(.horizontal) {
+            LazyHStack(spacing: 0) {
+                ForEach(channels) { channel in
+                    page(channel)
+                        .containerRelativeFrame([.horizontal, .vertical])
+                        .id(channel)
+                }
+            }
+            .scrollTargetLayout()
+        }
+        .scrollTargetBehavior(.paging)
+        .scrollIndicators(.hidden)
+        .scrollPosition(id: $position)
+        .contentMargins(0, for: .scrollContent)
+        .onAppear { position = selection }
+        .onChange(of: position) { _, value in
+            if let value, value != selection { selection = value }
+        }
+        .onChange(of: selection) { _, value in
+            guard position != value else { return }
+            withAnimation(reduceMotion ? nil : .smooth(duration: 0.3)) { position = value }
+        }
+    }
+}
+
+
+// MARK: - 外屏品牌顶栏
+
+/// The red bar with the official 虎扑 JR wordmark that tops the home page on the outer screen.
+private struct HomeBrandBar: View {
+    var body: some View {
+        HStack {
+            Image("HupuWordmark")
+                .resizable()
+                .scaledToFit()
+                .frame(height: 30)
+                .accessibilityLabel("虎扑")
+                .accessibilityAddTraits(.isHeader)
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 16)
+        .padding(.top, 6)
+        .padding(.bottom, 8)
+        .frame(maxWidth: .infinity)
+        .background(
+            LinearGradient(colors: Theme.headerColors, startPoint: .top, endPoint: .bottom),
+            ignoresSafeAreaEdges: [.top, .horizontal]
+        )
     }
 }

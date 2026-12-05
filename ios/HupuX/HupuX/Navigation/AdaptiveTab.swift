@@ -73,44 +73,45 @@ struct AdaptiveTab<ListContent: View, SidebarContent: View>: View {
                         .accessibilityHidden(layout == .portrait && router.sidebarExpanded)
                 }
 
-                if layout == .split {
-                    // 主栏（列表或已进入的专区）：未点开帖子时占满全宽；点开帖子后直接就位到左侧栏宽度，
-                    // 禁用主栏宽度插值动画，避免左侧文字随分栏边界移动反复换行与缩放抖动。
-                    NavigationStack(path: router.primaryPath(for: tab)) {
-                        list(layout)
-                            .toolbarVisibility(.hidden, for: .navigationBar)
-                            .hupuDestinations()
-                    }
-                    .frame(width: detailOpen ? listWidth : nil)
-                    .frame(maxWidth: detailOpen ? listWidth : .infinity)
-                    .transaction { $0.animation = nil }
+                // 所有布局共用同一个主栏导航栈，只换它绑定的路径：内屏横屏分栏时是主栏路径（专区、话题），
+                // 外屏和内屏竖屏是主栏 + 阅读栏合并的路径。这样折叠 / 展开 / 旋转时列表本身不会被重建，
+                // 首页所在频道、专区和各列表的浏览位置都留在原处。
+                NavigationStack(path: layout == .split ? router.primaryPath(for: tab) : router.combinedPath(for: tab)) {
+                    list(layout)
+                        .contentMargins(.bottom, layout == .portrait ? 110 : 0, for: .scrollContent)
+                        .toolbarVisibility(.hidden, for: .navigationBar)
+                        // The portrait drawer is modal, so the floating tab bar steps aside while it is open.
+                        .toolbarVisibility(layout == .portrait && router.sidebarExpanded ? .hidden : .automatic, for: .tabBar)
+                        .hupuDestinations()
+                }
+                .frame(width: detailOpen ? listWidth : nil)
+                .frame(maxWidth: detailOpen ? listWidth : .infinity)
+                // 左栏直接到位，不随分栏边界逐帧缩放（那样文字会一路换行、缩小）；到位那一下用短暂淡入盖住重排。
+                .animation(nil, value: detailOpen)
+                .keyframeAnimator(initialValue: 1.0, trigger: detailOpen) { content, opacity in
+                    content.opacity(reduceMotion ? 1 : opacity)
+                } keyframes: { _ in
+                    LinearKeyframe(0.55, duration: 0.01)
+                    CubicKeyframe(1.0, duration: 0.3)
+                }
 
-                    if let detailRoot = router.detailRoot(for: tab) {
+                if layout == .split, let detailRoot = router.detailRoot(for: tab) {
+                    // 右侧阅读区从右边缘滑入、关闭时滑出；左栏的宽度变化不参与动画。
+                    HStack(spacing: 0) {
                         Divider()
-                        SplitDetailReveal(reduceMotion: reduceMotion) {
-                            NavigationStack(path: router.detailSubPath(for: tab)) {
-                                AppRouteView(route: detailRoot)
-                                    .id(detailRoot)
-                                    .hupuDestinations()
-                            }
+                        NavigationStack(path: router.detailSubPath(for: tab)) {
+                            AppRouteView(route: detailRoot)
+                                .id(detailRoot)
+                                .hupuDestinations()
                         }
-                        .frame(maxWidth: .infinity)
                     }
-                } else {
-                    NavigationStack(path: router.combinedPath(for: tab)) {
-                        list(layout)
-                            .contentMargins(
-                                .bottom,
-                                layout == .portrait ? 110 : 0,
-                                for: .scrollContent
-                            )
-                            .toolbarVisibility(.hidden, for: .navigationBar)
-                            // The portrait drawer is modal, so the floating tab bar steps aside while it is open.
-                            .toolbarVisibility(layout == .portrait && router.sidebarExpanded ? .hidden : .automatic, for: .tabBar)
-                            .hupuDestinations()
-                    }
+                    .frame(maxWidth: .infinity)
+                    .background(Theme.appBg)
+                    .transition(.move(edge: .trailing))
+                    .zIndex(1)
                 }
             }
+            .animation(reduceMotion ? .easeInOut(duration: 0.2) : .smooth(duration: 0.34), value: detailOpen)
             .overlay(alignment: .leading) {
                 if layout == .portrait && router.sidebarExpanded {
                     ZStack(alignment: .leading) {
@@ -138,10 +139,38 @@ struct AdaptiveTab<ListContent: View, SidebarContent: View>: View {
         }
         .background {
             Color.clear
-                .onGeometryChange(for: TabLayout.self) { TabLayout(size: $0.size) } action: { measuredLayout = $0 }
+                .onGeometryChange(for: TabLayout.self) { TabLayout(size: $0.size) } action: { newLayout in
+                    if let measuredLayout, measuredLayout != newLayout {
+                        LayoutHandoff.shared.noteLayoutChange()
+                    }
+                    // 换布局时页面在两种导航结构之间搬家，不做转场动画，直接到位。
+                    var transaction = Transaction()
+                    transaction.disablesAnimations = true
+                    withTransaction(transaction) { measuredLayout = newLayout }
+                }
                 .ignoresSafeArea(.keyboard, edges: .bottom)
         }
         .background(Theme.appBg.ignoresSafeArea())
+        // 切到这个标签时内容轻微淡入、上浮几点，而不是生硬地瞬间换掉。
+        .keyframeAnimator(initialValue: TabEntrance(), trigger: router.selectedTab == tab) { content, value in
+            content
+                .opacity(reduceMotion ? 1 : value.opacity)
+                .offset(y: reduceMotion ? 0 : value.lift)
+        } keyframes: { _ in
+            KeyframeTrack(\.opacity) {
+                LinearKeyframe(router.selectedTab == tab ? 0.0 : 1.0, duration: 0.001)
+                CubicKeyframe(1.0, duration: 0.22)
+            }
+            KeyframeTrack(\.lift) {
+                LinearKeyframe(router.selectedTab == tab ? 6.0 : 0.0, duration: 0.001)
+                SpringKeyframe(0.0, duration: 0.28)
+            }
+        }
+    }
+
+    private struct TabEntrance {
+        var opacity = 1.0
+        var lift = 0.0
     }
 
     private func revealList() {
@@ -157,28 +186,6 @@ struct AdaptiveTab<ListContent: View, SidebarContent: View>: View {
         withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.22)) {
             router.sidebarExpanded.toggle()
         }
-    }
-}
-
-/// 右侧阅读栏独立柔和入场容器：只做右侧自身的透明度与轻微位移动画，不牵动左侧列表宽度的逐帧重排。
-private struct SplitDetailReveal<Content: View>: View {
-    let reduceMotion: Bool
-    @ViewBuilder var content: () -> Content
-    @State private var appeared = false
-
-    var body: some View {
-        content()
-            .opacity(appeared || reduceMotion ? 1 : 0)
-            .offset(x: (appeared || reduceMotion) ? 0 : 12)
-            .onAppear {
-                if reduceMotion {
-                    appeared = true
-                } else {
-                    withAnimation(.easeOut(duration: 0.18)) {
-                        appeared = true
-                    }
-                }
-            }
     }
 }
 

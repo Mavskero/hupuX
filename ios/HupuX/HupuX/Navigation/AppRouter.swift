@@ -6,6 +6,10 @@ enum AppTab: Hashable, CaseIterable {
 
 @Observable
 final class AppRouter {
+    /// One router for the app's life: if the system rebuilds the window (moving between the
+    /// iPhone Duo's screens), the open tab, pages and posts are still where they were.
+    static let shared = AppRouter()
+
     var selectedTab: AppTab = .home
     var sidebarExpanded = false
     var followedZonesVersion = 0

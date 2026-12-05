@@ -34,6 +34,42 @@ struct ZoneDetailView: View {
     @State private var isFollowed = false
     @State private var pinnedStore = PinnedZonesStore.shared
 
+    /// What a layout change must not lose (see `LayoutHandoff`).
+    private struct Handoff {
+        var detail: ZoneDetail?
+        var teamEntry: TeamEntryData?
+        var activeTab: TeamZoneTab
+        var sort: ZoneSort
+        var lists: [ZoneSort: [Post]]
+        var cursors: [ZoneSort: String]
+        var isFollowed: Bool
+    }
+
+    init(topicId: Int32, name: String) {
+        self.topicId = topicId
+        self.name = name
+        if let h = LayoutHandoff.shared.restore(Handoff.self, for: "zone.\(topicId)") {
+            _detail = State(initialValue: h.detail)
+            _teamEntry = State(initialValue: h.teamEntry)
+            _activeTab = State(initialValue: h.activeTab)
+            _sort = State(initialValue: h.sort)
+            _lists = State(initialValue: h.lists)
+            _cursors = State(initialValue: h.cursors)
+            _isFollowed = State(initialValue: h.isFollowed)
+        }
+    }
+
+    private var handoffTrigger: [AnyHashable] {
+        [detail != nil, teamEntry != nil, activeTab, sort, lists.mapValues(\.count), cursors, isFollowed]
+    }
+
+    private func saveHandoff() {
+        LayoutHandoff.shared.save(Handoff(
+            detail: detail, teamEntry: teamEntry, activeTab: activeTab, sort: sort,
+            lists: lists, cursors: cursors, isFollowed: isFollowed
+        ), for: "zone.\(topicId)")
+    }
+
     private var isTeamZone: Bool {
         TeamZoneService.target(for: topicId) != nil
     }
@@ -143,6 +179,7 @@ struct ZoneDetailView: View {
             async let followLoad: Void = loadFollowState()
             _ = await (postsLoad, teamLoad, followLoad)
         }
+        .onChange(of: handoffTrigger) { saveHandoff() }
     }
 
     @ViewBuilder

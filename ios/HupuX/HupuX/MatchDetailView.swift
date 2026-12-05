@@ -56,6 +56,47 @@ struct MatchDetailView: View {
     @State private var viewerImage: ViewerImage?
     @State private var activeShotPlayer: PlayerShotTarget?
 
+    /// What a layout change must not lose (see `LayoutHandoff`).
+    private struct Handoff {
+        var detail: MatchDetailData?
+        var activeTab: MatchSection
+        var selectedBoxTeam: Int
+        var showAllTeamStats: Bool
+        var showDnpPlayers: Bool
+        var leadersExpanded: Bool
+        var selectedRatingGroup: String
+        var ratingSort: RatingSort
+    }
+
+    init(payload: MatchRoutePayload) {
+        self.payload = payload
+        if let h = LayoutHandoff.shared.restore(Handoff.self, for: "match.\(payload.matchId)"), h.detail != nil {
+            _detail = State(initialValue: h.detail)
+            _loading = State(initialValue: false)
+            _activeTab = State(initialValue: h.activeTab)
+            _selectedBoxTeam = State(initialValue: h.selectedBoxTeam)
+            _showAllTeamStats = State(initialValue: h.showAllTeamStats)
+            _showDnpPlayers = State(initialValue: h.showDnpPlayers)
+            _leadersExpanded = State(initialValue: h.leadersExpanded)
+            _selectedRatingGroup = State(initialValue: h.selectedRatingGroup)
+            _ratingSort = State(initialValue: h.ratingSort)
+        }
+    }
+
+    private var handoffTrigger: [AnyHashable] {
+        [detail != nil, activeTab, selectedBoxTeam, showAllTeamStats, showDnpPlayers,
+         leadersExpanded, selectedRatingGroup, ratingSort]
+    }
+
+    private func saveHandoff() {
+        guard detail != nil else { return }
+        LayoutHandoff.shared.save(Handoff(
+            detail: detail, activeTab: activeTab, selectedBoxTeam: selectedBoxTeam,
+            showAllTeamStats: showAllTeamStats, showDnpPlayers: showDnpPlayers,
+            leadersExpanded: leadersExpanded, selectedRatingGroup: selectedRatingGroup, ratingSort: ratingSort
+        ), for: "match.\(payload.matchId)")
+    }
+
     private enum MatchSection: Hashable {
         case stats, ratings, report
 
@@ -158,6 +199,7 @@ struct MatchDetailView: View {
                 }
             }
         }
+        .onChange(of: handoffTrigger) { saveHandoff() }
         .task(id: payload.matchId) {
             if payload.match != nil && detail == nil {
                 await load(isRefresh: false)

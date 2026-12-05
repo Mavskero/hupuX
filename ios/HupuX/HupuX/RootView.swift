@@ -1,7 +1,7 @@
 import SwiftUI
 
 struct RootView: View {
-    @State private var router = AppRouter()
+    @State private var router = AppRouter.shared
     @State private var layout: TabLayout = .compact
     @Environment(\.scenePhase) private var scenePhase
     @ObservedObject private var session = Session.shared
@@ -56,6 +56,9 @@ struct RootView: View {
 
     private func updateEdgeBackRoot() {
         let router = router
+        // The app moved somewhere (another tab, a page opened or closed): a swipe after this
+        // is a new Back, never the second swipe of "再滑一次退出".
+        EdgeBackRoot.disarmExit()
         EdgeBackRoot.goHome = router.selectedTab == .home ? nil : {
             router.sidebarExpanded = false
             router.selectedTab = .home
