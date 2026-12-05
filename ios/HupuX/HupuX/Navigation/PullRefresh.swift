@@ -105,7 +105,7 @@ private final class PullRefreshModel {
         }
     }
 
-    func release(_ distance: Double, threshold: Double, action: @escaping @MainActor () async -> Void) {
+    func release(_ distance: Double, threshold: Double, action: @escaping @MainActor @Sendable () async -> Void) {
         armed = false
         guard !refreshing else { return }
         if distance >= threshold {
@@ -117,7 +117,7 @@ private final class PullRefreshModel {
         }
     }
 
-    func start(_ action: @escaping @MainActor () async -> Void) {
+    func start(_ action: @escaping @MainActor @Sendable () async -> Void) {
         guard !refreshing else { return }
         refreshing = true
         progress = 1
@@ -173,7 +173,7 @@ private struct PullRefreshIndicator: View {
                 .frame(width: 18, height: 18)
 
                 Text(model.refreshing ? "刷新中…" : (model.armed ? "松开刷新" : "下拉刷新"))
-                    .font(.system(size: 12, weight: .semibold))
+                    .font(Theme.font(12, weight: .semibold))
                     .foregroundStyle(model.armed || model.refreshing ? Theme.red : Theme.textSecondary)
             }
             .padding(.horizontal, 14)

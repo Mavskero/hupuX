@@ -29,6 +29,7 @@ struct RootView: View {
         .background(Theme.appBg.ignoresSafeArea())
         .tint(Theme.red)
         .environment(router)
+        .dynamicTypeSize(FontSettings.shared.dynamicTypeSize)
         .preferredColorScheme(ThemeSettings.shared.amoled ? .dark : .light)
         .hupuStatusBar(lightContent: ThemeSettings.shared.amoled || statusOnBrand)
         .task(id: session.isLoggedIn) { await session.refreshUnreadCount() }
@@ -69,7 +70,7 @@ struct RootView: View {
         } : nil
         let tab = router.selectedTab
         EdgeBackRoot.closeDetail = layout == .split && router.hasDetail(tab) ? {
-            withAnimation(.easeInOut(duration: 0.24)) { router.closeDetail(tab) }
+            router.closeDetail(tab)
         } : nil
     }
 
@@ -78,7 +79,8 @@ struct RootView: View {
     private var statusOnBrand: Bool {
         guard !router.canPop, layout == .portrait else { return false }
         switch router.selectedTab {
-        case .home, .discover, .score, .search: return true
+        case .discover, .score, .search: return true
+        case .home: return false
         case .profile: return session.isLoggedIn
         }
     }

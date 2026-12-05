@@ -72,16 +72,16 @@ struct UserReplyListView: View {
                     VStack(alignment: .leading, spacing: 6) {
                         if !item.threadTitle.isEmpty {
                             Text(item.threadTitle)
-                                .font(.system(size: 12))
+                                .font(Theme.font(12))
                                 .foregroundStyle(Theme.textTertiary)
                                 .lineLimit(1)
                         }
                         Text(HTMLText.plain(item.content))
-                            .font(.system(size: 14))
+                            .font(Theme.font(14))
                             .foregroundStyle(Theme.textPrimary)
                             .frame(maxWidth: .infinity, alignment: .leading)
                         Text("👍 \(item.lightCount)")
-                            .font(.system(size: 12))
+                            .font(Theme.font(12))
                             .foregroundStyle(Theme.textTertiary)
                     }
                     .cardRow()
@@ -235,7 +235,7 @@ struct UserSpaceView: View {
     private func pill(_ label: String, _ index: Int) -> some View {
         let sel = tab == index
         return Text(label)
-            .font(.system(size: 14, weight: .bold))
+            .font(Theme.font(14, weight: .bold))
             .foregroundStyle(sel ? Theme.textSecondary : .white)
             .frame(maxWidth: .infinity).frame(height: 36)
             .background(sel ? AnyShapeStyle(Color.white) : AnyShapeStyle(LinearGradient(colors: Theme.headerColors, startPoint: .top, endPoint: .bottom)))
@@ -251,21 +251,21 @@ struct UserSpaceView: View {
 private func threadRow(title: String, topic: String, replies: Int32, lights: Int32) -> some View {
     VStack(alignment: .leading, spacing: 8) {
         Text(title)
-            .font(.system(size: 15))
+            .font(Theme.font(15))
             .foregroundStyle(Theme.textPrimary)
             .lineLimit(2)
             .frame(maxWidth: .infinity, alignment: .leading)
         HStack(spacing: 10) {
             if !topic.isEmpty {
                 Text(topic)
-                    .font(.system(size: 11))
+                    .font(Theme.font(11))
                     .foregroundStyle(Theme.textSecondary)
                     .padding(.horizontal, 6).padding(.vertical, 2)
                     .background(Theme.appBg)
                     .clipShape(RoundedRectangle(cornerRadius: 4))
             }
-            Text("💬 \(replies)").font(.system(size: 12)).foregroundStyle(Theme.textTertiary)
-            Text("🔥 \(lights)").font(.system(size: 12)).foregroundStyle(Theme.textTertiary)
+            Text("💬 \(replies)").font(Theme.font(12)).foregroundStyle(Theme.textTertiary)
+            Text("🔥 \(lights)").font(Theme.font(12)).foregroundStyle(Theme.textTertiary)
             Spacer()
         }
     }

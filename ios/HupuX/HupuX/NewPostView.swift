@@ -44,17 +44,17 @@ struct NewPostView: View {
                 ScrollView {
                     VStack(spacing: 12) {
                         TextField("标题", text: $title)
-                            .font(.system(size: 17, weight: .semibold))
+                            .font(Theme.font(17, weight: .semibold))
                             .padding(12).background(Theme.cardBg).clipShape(RoundedRectangle(cornerRadius: 10))
 
                         TextEditor(text: $content)
-                            .font(.system(size: 15))
+                            .font(Theme.font(15))
                             .frame(minHeight: 160)
                             .padding(8).background(Theme.cardBg).clipShape(RoundedRectangle(cornerRadius: 10))
                             .overlay(alignment: .topLeading) {
                                 if content.isEmpty {
                                     Text("正文…").foregroundStyle(Theme.textTertiary)
-                                        .font(.system(size: 15)).padding(.horizontal, 13).padding(.vertical, 16)
+                                        .font(Theme.font(15)).padding(.horizontal, 13).padding(.vertical, 16)
                                         .allowsHitTesting(false)
                                 }
                             }
@@ -71,7 +71,7 @@ struct NewPostView: View {
                         }
 
                         if let errorText {
-                            Text(errorText).font(.system(size: 12)).foregroundStyle(Theme.red)
+                            Text(errorText).font(Theme.font(12)).foregroundStyle(Theme.red)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                         }
                     }
@@ -103,7 +103,7 @@ struct NewPostView: View {
                         .frame(width: 90, height: 60).clipShape(RoundedRectangle(cornerRadius: 8))
                         Image(systemName: "play.circle.fill").font(.system(size: 26)).foregroundStyle(.white.opacity(0.9))
                     }
-                    Text("已添加视频").font(.system(size: 13)).foregroundStyle(Theme.textSecondary)
+                    Text("已添加视频").font(Theme.font(13)).foregroundStyle(Theme.textSecondary)
                     Spacer()
                     Button {
                         videoUrl = nil; coverUrl = nil; objectKey = nil; videoItem = nil
@@ -120,7 +120,7 @@ struct NewPostView: View {
             } else {
                 PhotosPicker(selection: $videoItem, matching: .videos) {
                     Label(uploadingVideo ? "视频上传中 \(Int(videoProgress * 100))%" : "添加视频", systemImage: "video")
-                        .font(.system(size: 14)).foregroundStyle(uploadingVideo ? Theme.textTertiary : Theme.red)
+                        .font(Theme.font(14)).foregroundStyle(uploadingVideo ? Theme.textTertiary : Theme.red)
                 }
                 .disabled(uploadingVideo)
                 if uploadingVideo {
@@ -141,7 +141,7 @@ struct NewPostView: View {
     private func typePill(_ label: String, _ value: String) -> some View {
         let sel = creationType == value
         return Text(label)
-            .font(.system(size: 13, weight: sel ? .bold : .regular))
+            .font(Theme.font(13, weight: sel ? .bold : .regular))
             .foregroundStyle(sel ? .white : Theme.textSecondary)
             .padding(.horizontal, 14).padding(.vertical, 6)
             .background(sel ? Theme.red : Theme.appBg)

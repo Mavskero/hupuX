@@ -103,7 +103,7 @@ struct SearchView: View {
     private func header(layout: TabLayout, detailOpen: Bool) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Text("搜索").font(.system(size: 20, weight: .heavy))
+                Text("搜索").font(Theme.font(20, weight: .heavy))
                 Spacer()
                 if layout == .compact {
                     Menu {

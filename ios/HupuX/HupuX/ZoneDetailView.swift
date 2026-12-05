@@ -79,7 +79,7 @@ struct ZoneDetailView: View {
                         HStack(spacing: 8) {
                             ProgressView().controlSize(.small)
                             Text("正在加载球队战绩与资料…")
-                                .font(.system(size: 12))
+                                .font(Theme.font(12))
                                 .foregroundStyle(Theme.textTertiary)
                         }
                         .frame(maxWidth: .infinity)
@@ -131,7 +131,7 @@ struct ZoneDetailView: View {
             ToolbarItem(placement: .topBarTrailing) {
                 Button { Task { await toggleFollow() } } label: {
                     Text(isFollowed ? "已关注" : "关注")
-                        .font(.system(size: 13, weight: .medium))
+                        .font(Theme.font(13, weight: .medium))
                         .foregroundStyle(isFollowed ? Theme.textSecondary : Theme.red)
                 }
             }
@@ -225,13 +225,13 @@ struct ZoneDetailView: View {
             VStack(alignment: .leading, spacing: 4) {
                 if !zone.desc.isEmpty {
                     Text(zone.desc)
-                        .font(.system(size: 12))
+                        .font(Theme.font(12))
                         .foregroundStyle(.white.opacity(0.85))
                         .lineLimit(2)
                 }
                 HStack(spacing: 12) {
-                    Text("帖子 \(zone.allThreadNum)").font(.system(size: 11)).foregroundStyle(.white.opacity(0.8))
-                    Text("成员 \(zone.followedUserNum)").font(.system(size: 11)).foregroundStyle(.white.opacity(0.8))
+                    Text("帖子 \(zone.allThreadNum)").font(Theme.font(11)).foregroundStyle(.white.opacity(0.8))
+                    Text("成员 \(zone.followedUserNum)").font(Theme.font(11)).foregroundStyle(.white.opacity(0.8))
                 }
             }
             Spacer()
@@ -251,7 +251,7 @@ struct ZoneDetailView: View {
             Spacer(minLength: 4)
             if let zd = detail, isTeamZone, !isSplitDetailOpen {
                 Text("帖子 \(zd.allThreadNum) · 成员 \(zd.followedUserNum)")
-                    .font(.system(size: 11))
+                    .font(Theme.font(11))
                     .foregroundStyle(Theme.textTertiary)
                     .lineLimit(1)
             }
@@ -261,7 +261,7 @@ struct ZoneDetailView: View {
     private func sortChip(_ label: String, _ value: ZoneSort) -> some View {
         let sel = sort == value
         return Text(label)
-            .font(.system(size: 13, weight: sel ? .bold : .regular))
+            .font(Theme.font(13, weight: sel ? .bold : .regular))
             .foregroundStyle(sel ? .white : Theme.textSecondary)
             .lineLimit(1)
             .fixedSize(horizontal: true, vertical: false)

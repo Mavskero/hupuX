@@ -327,8 +327,9 @@ struct SidebarZoneLogo: View {
     }
 
     var body: some View {
+        let radius = max(6, (size * 0.26).rounded())
         ZStack {
-            RoundedRectangle(cornerRadius: 6, style: .continuous)
+            RoundedRectangle(cornerRadius: radius, style: .continuous)
                 .fill(.white.opacity(0.92))
             if let normalizedURL {
                 AsyncImage(url: normalizedURL) { phase in
@@ -338,14 +339,14 @@ struct SidebarZoneLogo: View {
                         fallbackLetter
                     }
                 }
-                .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                .clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
             } else {
                 fallbackLetter
             }
         }
         .frame(width: size, height: size)
         .overlay(
-            RoundedRectangle(cornerRadius: 6, style: .continuous)
+            RoundedRectangle(cornerRadius: radius, style: .continuous)
                 .stroke(.white.opacity(0.35), lineWidth: 0.75)
         )
     }
@@ -429,7 +430,7 @@ struct ZonePickerSheet: View {
                     ScrollView {
                         VStack(alignment: .leading, spacing: 12) {
                             Text(mode.subtitle)
-                                .font(.system(size: 12))
+                                .font(Theme.font(12))
                                 .foregroundStyle(Theme.textSecondary)
                                 .padding(.horizontal, 4)
 
@@ -451,7 +452,7 @@ struct ZonePickerSheet: View {
                                 .padding(.vertical, 32)
                             } else if filteredCategories.isEmpty {
                                 Text("没有匹配的专区")
-                                    .font(.system(size: 13))
+                                    .font(Theme.font(13))
                                     .foregroundStyle(Theme.textTertiary)
                                     .frame(maxWidth: .infinity)
                                     .padding(.vertical, 32)
@@ -489,7 +490,7 @@ struct ZonePickerSheet: View {
             Image(systemName: "magnifyingglass")
                 .foregroundStyle(Theme.textTertiary)
             TextField("搜索具体专区（如 独行侠、步行街、湿乎乎…）", text: $searchText)
-                .font(.system(size: 14))
+                .font(Theme.font(14))
                 .foregroundStyle(Theme.textPrimary)
             if !searchText.isEmpty {
                 Button { searchText = "" } label: {
@@ -516,7 +517,7 @@ struct ZonePickerSheet: View {
                         recommendStore.selectAll(followedZones.map { SavedZone(followed: $0) })
                     } label: {
                         Label("导入已关注 (\(followedZones.count))", systemImage: "star")
-                            .font(.system(size: 12, weight: .medium))
+                            .font(Theme.font(12, weight: .medium))
                             .foregroundStyle(Theme.red)
                             .padding(.horizontal, 12)
                             .padding(.vertical, 7)
@@ -529,7 +530,7 @@ struct ZonePickerSheet: View {
                         recommendStore.resetToAll()
                     } label: {
                         Text("恢复全站推荐")
-                            .font(.system(size: 12, weight: .medium))
+                            .font(Theme.font(12, weight: .medium))
                             .foregroundStyle(Theme.textSecondary)
                             .padding(.horizontal, 12)
                             .padding(.vertical, 7)
@@ -542,7 +543,7 @@ struct ZonePickerSheet: View {
                     pinnedStore.clearAll()
                 } label: {
                     Text("清空固定（仅留全部专区）")
-                        .font(.system(size: 12, weight: .medium))
+                        .font(Theme.font(12, weight: .medium))
                         .foregroundStyle(Theme.textSecondary)
                         .padding(.horizontal, 12)
                         .padding(.vertical, 7)
@@ -559,7 +560,7 @@ struct ZonePickerSheet: View {
         if !activeList.isEmpty {
             VStack(alignment: .leading, spacing: 8) {
                 Text(mode == .homeRecommend ? "已选推荐专区 (\(activeList.count))" : "已固定在侧栏 (\(activeList.count))")
-                    .font(.system(size: 13, weight: .bold))
+                    .font(Theme.font(13, weight: .bold))
                     .foregroundStyle(Theme.textSecondary)
 
                 if mode == .discoverPins {
@@ -569,7 +570,7 @@ struct ZonePickerSheet: View {
                             HStack(spacing: 10) {
                                 ZoneLogoView(url: item.topicLogo, size: 30, cornerRadius: 8)
                                 Text(item.topicName)
-                                    .font(.system(size: 14, weight: .medium))
+                                    .font(Theme.font(14, weight: .medium))
                                     .foregroundStyle(Theme.textPrimary)
                                     .lineLimit(1)
                                 Spacer()
@@ -618,7 +619,7 @@ struct ZonePickerSheet: View {
                                 HStack(spacing: 5) {
                                     ZoneLogoView(url: item.topicLogo, size: 18, cornerRadius: 5)
                                     Text(item.topicName)
-                                        .font(.system(size: 12, weight: .medium))
+                                        .font(Theme.font(12, weight: .medium))
                                         .foregroundStyle(Theme.textPrimary)
                                     Button {
                                         recommendStore.toggle(item)
@@ -646,7 +647,7 @@ struct ZonePickerSheet: View {
         return VStack(alignment: .leading, spacing: 0) {
             HStack {
                 Text(title)
-                    .font(.system(size: 13, weight: .bold))
+                    .font(Theme.font(13, weight: .bold))
                     .foregroundStyle(Theme.textSecondary)
                 Spacer()
                 if mode == .homeRecommend && !cat.zones.isEmpty {
@@ -658,7 +659,7 @@ struct ZonePickerSheet: View {
                             recommendStore.selectAll(list)
                         }
                     }
-                    .font(.system(size: 12, weight: .medium))
+                    .font(Theme.font(12, weight: .medium))
                     .foregroundStyle(Theme.red)
                 }
             }
@@ -678,11 +679,11 @@ struct ZonePickerSheet: View {
                         ZoneLogoView(url: zone.topicLogo, size: 34, cornerRadius: 9)
                         VStack(alignment: .leading, spacing: 2) {
                             Text(zone.topicName)
-                                .font(.system(size: 14, weight: .medium))
+                                .font(Theme.font(14, weight: .medium))
                                 .foregroundStyle(Theme.textPrimary)
                             if !zone.count.isEmpty {
                                 Text("\(zone.count) 成员")
-                                    .font(.system(size: 11))
+                                    .font(Theme.font(11))
                                     .foregroundStyle(Theme.textTertiary)
                             }
                         }

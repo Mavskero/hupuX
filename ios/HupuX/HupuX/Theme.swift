@@ -38,8 +38,110 @@ final class ThemeSettings {
     func toggle() { amoled.toggle() }
 }
 
+/// 全局字体大小设置，持久化在 UserDefaults（支持 80% ~ 140% 无级调节与快捷档位）。
+@MainActor
+@Observable
+final class FontSettings {
+    static let shared = FontSettings()
+
+    static let scaleKey = "app.fontScale.v1"
+    static let defaultScale: Double = 1.0
+    static let range: ClosedRange<Double> = 0.80...1.40
+    static let step: Double = 0.05
+
+    struct Preset: Identifiable, Hashable {
+        let id: String
+        let title: String
+        let scale: Double
+    }
+
+    static let presets: [Preset] = [
+        Preset(id: "small", title: "小", scale: 0.85),
+        Preset(id: "standard", title: "标准", scale: 1.00),
+        Preset(id: "large", title: "偏大", scale: 1.15),
+        Preset(id: "xlarge", title: "大号", scale: 1.30),
+        Preset(id: "xxlarge", title: "超大", scale: 1.40)
+    ]
+
+    var scale: Double {
+        didSet {
+            let clamped = Self.clamped(scale)
+            if clamped != scale {
+                scale = clamped
+                return
+            }
+            UserDefaults.standard.set(clamped, forKey: Self.scaleKey)
+        }
+    }
+
+    private init() {
+        if let stored = UserDefaults.standard.object(forKey: Self.scaleKey) as? NSNumber {
+            self.scale = Self.clamped(stored.doubleValue)
+        } else {
+            self.scale = Self.defaultScale
+        }
+    }
+
+    static func clamped(_ value: Double) -> Double {
+        guard value.isFinite else { return defaultScale }
+        let rounded = (value / step).rounded() * step
+        return min(max(rounded, range.lowerBound), range.upperBound)
+    }
+
+    var isDefault: Bool {
+        abs(scale - Self.defaultScale) < 0.001
+    }
+
+    var percentText: String {
+        "\(Int((scale * 100).rounded()))%"
+    }
+
+    var labelText: String {
+        switch scale {
+        case ..<0.93: "偏小"
+        case ..<1.05: "标准"
+        case ..<1.20: "偏大"
+        case ..<1.35: "大号"
+        default: "超大"
+        }
+    }
+
+    var dynamicTypeSize: DynamicTypeSize {
+        switch scale {
+        case ..<0.85: .xSmall
+        case ..<0.93: .small
+        case ..<1.05: .large
+        case ..<1.15: .xLarge
+        case ..<1.25: .xxLarge
+        case ..<1.35: .xxxLarge
+        default: .accessibility1
+        }
+    }
+
+    func reset() {
+        scale = Self.defaultScale
+    }
+}
+
 enum Theme {
     private static var amoled: Bool { ThemeSettings.shared.amoled }
+
+    /// 按全局字体缩放比例计算字号（四舍五入到 0.5pt 避免亚像素模糊）。
+    @MainActor
+    static func scaled(_ size: CGFloat) -> CGFloat {
+        let raw = size * CGFloat(FontSettings.shared.scale)
+        return (raw * 2).rounded() / 2
+    }
+
+    /// 按全局字体缩放比例返回系统字体（读取 @Observable 的 FontSettings.shared.scale，调节后立即刷新）。
+    @MainActor
+    static func font(
+        _ size: CGFloat,
+        weight: Font.Weight = .regular,
+        design: Font.Design = .default
+    ) -> Font {
+        .system(size: scaled(size), weight: weight, design: design)
+    }
 
     // 品牌强调色（两种主题都用红，小面积）
     static let red        = Color(hex: 0xEA0E20)

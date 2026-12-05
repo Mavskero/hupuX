@@ -80,25 +80,31 @@ struct ScoreView: View {
 
     // 外屏横向滚动分区条（与侧栏共享同一套自定义显示与顺序）
     private var tagBar: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 0) {
-                ForEach(visibleTags, id: \.self) { t in
-                    let sel = t == tag
-                    VStack(spacing: 5) {
-                        HStack(spacing: 4) {
-                            ScoreTagIcon(tag: t, size: 13)
-                            Text(t.label)
-                                .font(.system(size: 15, weight: sel ? .bold : .regular))
+        VStack(spacing: 0) {
+            Color.clear.frame(height: 1)
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 0) {
+                    ForEach(visibleTags, id: \.self) { t in
+                        let sel = t == tag
+                        VStack(spacing: 5) {
+                            HStack(spacing: 4) {
+                                ScoreTagIcon(tag: t, size: 13)
+                                Text(t.label)
+                                    .font(Theme.font(15, weight: sel ? .bold : .regular))
+                            }
+                            .foregroundStyle(sel ? Theme.red : Theme.textSecondary)
+                            Capsule().fill(sel ? Theme.red : .clear).frame(width: 20, height: 3)
                         }
-                        .foregroundStyle(sel ? Theme.red : Theme.textSecondary)
-                        Capsule().fill(sel ? Theme.red : .clear).frame(width: 20, height: 3)
+                        .padding(.horizontal, 12).padding(.vertical, 8)
+                        .contentShape(Rectangle())
+                        .onTapGesture { select(t) }
                     }
-                    .padding(.horizontal, 12).padding(.vertical, 8)
-                    .contentShape(Rectangle())
-                    .onTapGesture { select(t) }
                 }
+                .padding(.horizontal, 8)
             }
-            .padding(.horizontal, 8)
+            .contentMargins(.vertical, 0, for: .scrollContent)
+            .frame(height: 44)
+            .clipped()
         }
         .background(Theme.cardBg)
         .overlay(alignment: .bottom) { Divider() }
@@ -115,7 +121,7 @@ struct ScoreView: View {
             ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
             VStack(spacing: 12) {
-                Text(errorText ?? "加载失败").font(.system(size: 14)).foregroundStyle(Theme.red)
+                Text(errorText ?? "加载失败").font(Theme.font(14)).foregroundStyle(Theme.red)
                 Button("重试") { Task { await load(tag) } }.foregroundStyle(Theme.red)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -128,7 +134,7 @@ struct ScoreView: View {
                 ForEach(schedule.days, id: \.date) { day in
                     VStack(alignment: .leading, spacing: 8) {
                         Text(day.label.isEmpty ? day.date : day.label)
-                            .font(.system(size: 13, weight: .bold))
+                            .font(Theme.font(13, weight: .bold))
                             .foregroundStyle(day.isToday ? Theme.red : Theme.textSecondary)
                             .padding(.horizontal, 20).padding(.top, 6)
                         LazyVGrid(columns: columns, spacing: 8) {
@@ -195,19 +201,19 @@ private struct MatchCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 8) {
-                Text(match.competition).font(.system(size: 12)).foregroundStyle(Theme.textTertiary).lineLimit(1)
+                Text(match.competition).font(Theme.font(12)).foregroundStyle(Theme.textTertiary).lineLimit(1)
                 Spacer()
                 if match.isLive {
                     HStack(spacing: 4) {
                         Circle().fill(Theme.red).frame(width: 6, height: 6)
                         Text(match.statusDesc.isEmpty ? "进行中" : match.statusDesc)
                     }
-                    .font(.system(size: 12, weight: .bold))
+                    .font(Theme.font(12, weight: .bold))
                     .foregroundStyle(Theme.red)
                 } else {
                     Text(match.isFinished ? match.statusDesc
                          : Self.timeFmt.string(from: Date(timeIntervalSince1970: Double(match.startTimeMillis) / 1000)))
-                        .font(.system(size: 12, weight: .medium))
+                        .font(Theme.font(12, weight: .medium))
                         .foregroundStyle(match.isFinished ? Theme.textTertiary : Theme.red)
                 }
             }
@@ -218,14 +224,14 @@ private struct MatchCard: View {
                 HStack(spacing: 10) {
                     logo(side.logo, size: 24)
                     Text(side.name)
-                        .font(.system(size: 15, weight: isWinner ? .bold : .regular))
+                        .font(Theme.font(15, weight: isWinner ? .bold : .regular))
                         .foregroundStyle(Theme.textPrimary).lineLimit(1)
                     Spacer()
                     if !side.seriesScore.isEmpty {
-                        Text(side.seriesScore).font(.system(size: 12)).foregroundStyle(Theme.textTertiary)
+                        Text(side.seriesScore).font(Theme.font(12)).foregroundStyle(Theme.textTertiary)
                     }
                     Text(side.score.isEmpty ? "-" : side.score)
-                        .font(.system(size: 17, weight: isWinner ? .bold : .regular))
+                        .font(Theme.font(17, weight: isWinner ? .bold : .regular))
                         .foregroundStyle(isWinner ? Theme.textPrimary : Theme.textSecondary)
                 }
                 .padding(.vertical, 4)
@@ -238,21 +244,21 @@ private struct MatchCard: View {
                     logo(match.topScoreLogo, size: 28, fill: true)
                     VStack(alignment: .leading, spacing: 2) {
                         HStack(spacing: 6) {
-                            Text(match.topScoreName).font(.system(size: 13, weight: .medium)).foregroundStyle(Theme.textPrimary)
-                            Text(match.topScoreNum).font(.system(size: 14, weight: .bold)).foregroundStyle(Theme.hot)
+                            Text(match.topScoreName).font(Theme.font(13, weight: .medium)).foregroundStyle(Theme.textPrimary)
+                            Text(match.topScoreNum).font(Theme.font(14, weight: .bold)).foregroundStyle(Theme.hot)
                         }
                         if !match.topScoreComment.isEmpty {
-                            Text(match.topScoreComment).font(.system(size: 12)).foregroundStyle(Theme.textTertiary).lineLimit(1)
+                            Text(match.topScoreComment).font(Theme.font(12)).foregroundStyle(Theme.textTertiary).lineLimit(1)
                         }
                     }
                     Spacer()
-                    Text(match.scoreCountText).font(.system(size: 11)).foregroundStyle(Theme.textTertiary)
+                    Text(match.scoreCountText).font(Theme.font(11)).foregroundStyle(Theme.textTertiary)
                 }
             } else if match.isBasketball || match.isFootball {
                 Divider().padding(.vertical, 8)
                 HStack(spacing: 6) {
                     Text(match.isFinished ? "查看技术统计与球员评分" : match.isLive ? "查看实时数据与评分" : "查看比赛前瞻与阵容")
-                        .font(.system(size: 11))
+                        .font(Theme.font(11))
                         .foregroundStyle(Theme.textTertiary)
                     Spacer()
                     Image(systemName: "chevron.right")
@@ -287,7 +293,7 @@ struct ScoreBoardView: View {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 8) {
                         if !board.raterText.isEmpty {
-                            Text(board.raterText).font(.system(size: 12)).foregroundStyle(Theme.textTertiary)
+                            Text(board.raterText).font(Theme.font(12)).foregroundStyle(Theme.textTertiary)
                                 .padding(.horizontal, 20)
                         }
                         ForEach(Array(board.items.enumerated()), id: \.offset) { _, item in
@@ -300,7 +306,7 @@ struct ScoreBoardView: View {
                                 .buttonStyle(.plain)
                             }
                         }
-                        Text("点击条目可打分与评论").font(.system(size: 11)).foregroundStyle(Theme.textTertiary)
+                        Text("点击条目可打分与评论").font(Theme.font(11)).foregroundStyle(Theme.textTertiary)
                             .padding(.horizontal, 20).padding(.vertical, 8)
                     }
                     .padding(.vertical, 12)
@@ -310,7 +316,7 @@ struct ScoreBoardView: View {
                 placeholder("这场比赛还没有评分")
             } else {
                 VStack(spacing: 12) {
-                    Text(errorText ?? "加载失败").font(.system(size: 14)).foregroundStyle(Theme.red)
+                    Text(errorText ?? "加载失败").font(Theme.font(14)).foregroundStyle(Theme.red)
                     Button("重试") { Task { await load() } }.foregroundStyle(Theme.red)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -343,18 +349,18 @@ private struct ScoredItemRow: View {
             avatarWithTeam(item.avatar, team: item.teamLogo, size: 44)
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 6) {
-                    Text(item.name).font(.system(size: 15, weight: .medium)).foregroundStyle(Theme.textPrimary).lineLimit(1)
+                    Text(item.name).font(Theme.font(15, weight: .medium)).foregroundStyle(Theme.textPrimary).lineLimit(1)
                     if !item.label.isEmpty { labelTag(item.label) }
                 }
                 if !item.stats.isEmpty {
-                    Text(item.stats).font(.system(size: 12)).foregroundStyle(Theme.textSecondary)
+                    Text(item.stats).font(Theme.font(12)).foregroundStyle(Theme.textSecondary)
                 }
                 Text(item.commentCount > 0 ? "\(item.scoreCount) 人评分 · \(item.commentCount) 条评论" : "\(item.scoreCount) 人评分")
-                    .font(.system(size: 11)).foregroundStyle(Theme.textTertiary)
+                    .font(Theme.font(11)).foregroundStyle(Theme.textTertiary)
             }
             Spacer(minLength: 10)
             Text(String(format: "%.1f", item.score))
-                .font(.system(size: 22, weight: .bold))
+                .font(Theme.font(22, weight: .bold))
                 .foregroundStyle(scoreColor(item.score))
         }
         .padding(14)
@@ -405,10 +411,10 @@ struct ScoreItemView: View {
                     LazyVStack(alignment: .leading, spacing: 8) {
                         header(detail)
                         Text(totalComments > 0 ? "评论 \(totalComments)" : "评论")
-                            .font(.system(size: 14, weight: .bold)).foregroundStyle(Theme.textPrimary)
+                            .font(Theme.font(14, weight: .bold)).foregroundStyle(Theme.textPrimary)
                             .padding(.horizontal, 20).padding(.top, 8)
                         if comments.isEmpty && !loadingMore {
-                            Text("还没有评论，来说两句").font(.system(size: 13)).foregroundStyle(Theme.textTertiary)
+                            Text("还没有评论，来说两句").font(Theme.font(13)).foregroundStyle(Theme.textTertiary)
                                 .padding(.horizontal, 20).padding(.vertical, 20)
                         }
                         ForEach(Array(comments.enumerated()), id: \.element.commentId) { idx, c in
@@ -426,7 +432,7 @@ struct ScoreItemView: View {
                 .safeAreaInset(edge: .bottom) { inputBar.readableDetail() }
             } else {
                 VStack(spacing: 12) {
-                    Text(errorText ?? "加载失败").font(.system(size: 14)).foregroundStyle(Theme.red)
+                    Text(errorText ?? "加载失败").font(Theme.font(14)).foregroundStyle(Theme.red)
                     Button("重试") { Task { await load() } }.foregroundStyle(Theme.red)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -439,7 +445,7 @@ struct ScoreItemView: View {
         .overlay(alignment: .center) {
             if let toast {
                 Text(toast)
-                    .font(.system(size: 14)).foregroundStyle(.white)
+                    .font(Theme.font(14)).foregroundStyle(.white)
                     .padding(.horizontal, 16).padding(.vertical, 10)
                     .background(.black.opacity(0.75)).clipShape(Capsule())
                     .transition(.opacity)
@@ -462,35 +468,35 @@ struct ScoreItemView: View {
                 avatarWithTeam(d.avatar, team: d.teamLogo, size: 56)
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(spacing: 6) {
-                        Text(d.name).font(.system(size: 18, weight: .bold)).foregroundStyle(Theme.textPrimary)
+                        Text(d.name).font(Theme.font(18, weight: .bold)).foregroundStyle(Theme.textPrimary)
                         if !d.label.isEmpty { labelTag(d.label) }
                     }
                     if !d.stats.isEmpty {
-                        Text(d.stats).font(.system(size: 13)).foregroundStyle(Theme.textSecondary)
+                        Text(d.stats).font(Theme.font(13)).foregroundStyle(Theme.textSecondary)
                     }
                 }
                 Spacer(minLength: 10)
                 VStack(spacing: 0) {
-                    Text(String(format: "%.1f", d.scoreAvg)).font(.system(size: 26, weight: .bold)).foregroundStyle(Theme.hot)
-                    Text("\(d.scoreCount) 人").font(.system(size: 11)).foregroundStyle(Theme.textTertiary)
+                    Text(String(format: "%.1f", d.scoreAvg)).font(Theme.font(26, weight: .bold)).foregroundStyle(Theme.hot)
+                    Text("\(d.scoreCount) 人").font(Theme.font(11)).foregroundStyle(Theme.textTertiary)
                 }
             }
             Divider().padding(.vertical, 12)
             HStack {
                 Text(d.myScore > 0 ? "我打了 \(d.myScore) 分" : "还没打分")
-                    .font(.system(size: 14))
+                    .font(Theme.font(14))
                     .foregroundStyle(d.myScore > 0 ? Theme.textPrimary : Theme.textSecondary)
                 Spacer()
                 if d.canScore {
                     Button { if requireLogin() { showRating = true } } label: {
                         Text(d.myScore > 0 ? "修改评分" : "打分")
-                            .font(.system(size: 13, weight: .bold)).foregroundStyle(.white)
+                            .font(Theme.font(13, weight: .bold)).foregroundStyle(.white)
                             .padding(.horizontal, 16).padding(.vertical, 7)
                             .background(Theme.red).clipShape(Capsule())
                     }
                     .disabled(submitting)
                 } else {
-                    Text("该对象暂不可评分").font(.system(size: 12)).foregroundStyle(Theme.textTertiary)
+                    Text("该对象暂不可评分").font(Theme.font(12)).foregroundStyle(Theme.textTertiary)
                 }
             }
         }
@@ -508,16 +514,16 @@ struct ScoreItemView: View {
             Divider()
             if let replyTo {
                 HStack {
-                    Text("回复 \(replyTo.userName)").font(.system(size: 12)).foregroundStyle(Theme.textSecondary)
+                    Text("回复 \(replyTo.userName)").font(Theme.font(12)).foregroundStyle(Theme.textSecondary)
                     Spacer()
-                    Button("取消") { self.replyTo = nil }.font(.system(size: 12)).foregroundStyle(Theme.red)
+                    Button("取消") { self.replyTo = nil }.font(Theme.font(12)).foregroundStyle(Theme.red)
                 }
                 .padding(.horizontal, 16).padding(.top, 6)
             }
             HStack(spacing: 8) {
                 TextField("说点什么…", text: $draft, axis: .vertical)
                     .lineLimit(1...4)
-                    .font(.system(size: 14))
+                    .font(Theme.font(14))
                     .focused($inputFocused)
                     .padding(.horizontal, 14).padding(.vertical, 9)
                     .background(Theme.appBg)
@@ -525,7 +531,7 @@ struct ScoreItemView: View {
                     .disabled(submitting)
                 let empty = draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                 Button("发送") { Task { await publish() } }
-                    .font(.system(size: 15, weight: .bold))
+                    .font(Theme.font(15, weight: .bold))
                     .foregroundStyle(empty ? Theme.textTertiary : Theme.red)
                     .disabled(empty || submitting)
             }
@@ -657,11 +663,11 @@ private struct ScoreCommentRow: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
                 logo(comment.userHead, size: 28, fill: true)
-                Text(comment.userName).font(.system(size: 13, weight: .medium)).foregroundStyle(Theme.textSecondary).lineLimit(1)
+                Text(comment.userName).font(Theme.font(13, weight: .medium)).foregroundStyle(Theme.textSecondary).lineLimit(1)
                 Spacer()
                 if comment.score > 0 { labelTag("打了 \(comment.score) 分") }
             }
-            Text(comment.content).font(.system(size: 15)).foregroundStyle(Theme.textPrimary)
+            Text(comment.content).font(Theme.font(15)).foregroundStyle(Theme.textPrimary)
                 .lineSpacing(4).fixedSize(horizontal: false, vertical: true)
             ForEach(Array(comment.images.enumerated()), id: \.offset) { _, url in
                 AsyncImage(url: URL(string: url)) { phase in
@@ -672,12 +678,12 @@ private struct ScoreCommentRow: View {
                 .onTapGesture { viewerImage = ViewerImage(url) }
             }
             HStack {
-                Text(metaLine).font(.system(size: 11)).foregroundStyle(Theme.textTertiary)
+                Text(metaLine).font(Theme.font(11)).foregroundStyle(Theme.textTertiary)
                 Spacer()
                 // 点亮沿用帖子页的「👍 数字」样式，点亮后变红
                 Button(action: onLight) {
                     Text(comment.lightCount > 0 ? "👍 \(comment.lightCount)" : "👍")
-                        .font(.system(size: 12))
+                        .font(Theme.font(12))
                         .foregroundStyle(comment.hasLight ? Theme.red : Theme.textTertiary)
                         .padding(.horizontal, 6).padding(.vertical, 2)
                 }
@@ -715,9 +721,9 @@ private struct RatingSheet: View {
     var body: some View {
         UnifiedBackSheet(hasDraft: picked != myScore / 2, isBusy: submitting) { close in
             VStack(spacing: 14) {
-                Text("给 TA 打分").font(.system(size: 17, weight: .bold)).foregroundStyle(Theme.textPrimary)
+                Text("给 TA 打分").font(Theme.font(17, weight: .bold)).foregroundStyle(Theme.textPrimary)
                 Text(myScore > 0 ? "当前 \(myScore) 分，可修改或取消" : "五星制，每星 2 分")
-                    .font(.system(size: 13)).foregroundStyle(Theme.textSecondary)
+                    .font(Theme.font(13)).foregroundStyle(Theme.textSecondary)
                 HStack(spacing: 10) {
                     ForEach(1...5, id: \.self) { i in
                         Image(systemName: i <= picked ? "star.fill" : "star")
@@ -727,7 +733,7 @@ private struct RatingSheet: View {
                     }
                 }
                 Text(picked > 0 ? "\(picked * 2) 分" : " ")
-                    .font(.system(size: 14, weight: .bold)).foregroundStyle(Theme.hot)
+                    .font(Theme.font(14, weight: .bold)).foregroundStyle(Theme.hot)
                 HStack(spacing: 24) {
                     if myScore > 0 {
                         Button("取消评分", action: onCancelScore).foregroundStyle(Theme.textSecondary)
@@ -737,7 +743,7 @@ private struct RatingSheet: View {
                         .fontWeight(.bold).foregroundStyle(picked > 0 ? Theme.red : Theme.textTertiary)
                         .disabled(picked == 0)
                 }
-                .font(.system(size: 15))
+                .font(Theme.font(15))
                 .disabled(submitting)
             }
             .padding(24)
@@ -783,13 +789,13 @@ struct TodayScoreStrip: View {
     private func chip(_ m: HomeMatch, loading: Bool) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 4) {
-                Text(m.leagueType).font(.system(size: 10)).foregroundStyle(Theme.textTertiary).lineLimit(1)
+                Text(m.leagueType).font(Theme.font(10)).foregroundStyle(Theme.textTertiary).lineLimit(1)
                 Spacer(minLength: 0)
                 if loading {
                     ProgressView().scaleEffect(0.6).frame(width: 12, height: 12)
                 } else {
                     Text(m.hasScore ? m.status : timeText(m.desc))
-                        .font(.system(size: 10))
+                        .font(Theme.font(10))
                         .foregroundStyle(m.hasScore ? Theme.textTertiary : Theme.red)
                 }
             }
@@ -813,9 +819,9 @@ struct TodayScoreStrip: View {
     private func teamLine(_ logoUrl: String, _ name: String, _ score: String) -> some View {
         HStack(spacing: 6) {
             logo(logoUrl, size: 16)
-            Text(name).font(.system(size: 12)).foregroundStyle(Theme.textPrimary).lineLimit(1)
+            Text(name).font(Theme.font(12)).foregroundStyle(Theme.textPrimary).lineLimit(1)
             Spacer(minLength: 4)
-            Text(score.isEmpty ? "-" : score).font(.system(size: 12, weight: .bold)).foregroundStyle(Theme.textPrimary)
+            Text(score.isEmpty ? "-" : score).font(Theme.font(12, weight: .bold)).foregroundStyle(Theme.textPrimary)
         }
     }
 }
@@ -823,7 +829,7 @@ struct TodayScoreStrip: View {
 // MARK: - 复用
 
 private func placeholder(_ text: String) -> some View {
-    Text(text).font(.system(size: 14)).foregroundStyle(Theme.textSecondary)
+    Text(text).font(Theme.font(14)).foregroundStyle(Theme.textSecondary)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
 }
 
@@ -852,7 +858,7 @@ func hupuAvatarWithTeam(_ avatar: String, team: String, size: CGFloat) -> some V
 }
 
 func hupuLabelTag(_ text: String) -> some View {
-    Text(text).font(.system(size: 10)).foregroundStyle(Theme.red)
+    Text(text).font(Theme.font(10)).foregroundStyle(Theme.red)
         .padding(.horizontal, 6).padding(.vertical, 2)
         .background(Theme.red.opacity(0.08))
         .clipShape(Capsule())

@@ -138,7 +138,7 @@ struct MatchDetailView: View {
             } else {
                 VStack(spacing: 12) {
                     Text(errorText ?? "加载失败")
-                        .font(.system(size: 14))
+                        .font(Theme.font(14))
                         .foregroundStyle(Theme.red)
                     Button("重试") { Task { await load(isRefresh: false) } }
                         .foregroundStyle(Theme.red)
@@ -230,7 +230,7 @@ struct MatchDetailView: View {
                     ? d.competition
                     : (d.stageDesc.hasPrefix(d.competition) ? d.stageDesc : "\(d.competition) · \(d.stageDesc)")
                 Text(comp)
-                    .font(.system(size: 12, weight: .medium))
+                    .font(Theme.font(12, weight: .medium))
                     .foregroundStyle(Theme.textSecondary)
                     .lineLimit(1)
                 Spacer()
@@ -243,25 +243,25 @@ struct MatchDetailView: View {
                     if !leftScore.isEmpty || !rightScore.isEmpty {
                         HStack(spacing: 8) {
                             Text(leftScore.isEmpty ? "-" : leftScore)
-                                .font(.system(size: 28, weight: leftWins ? .heavy : .semibold))
+                                .font(Theme.font(28, weight: leftWins ? .heavy : .semibold))
                                 .monospacedDigit()
                                 .foregroundStyle(leftWins ? Theme.textPrimary : Theme.textSecondary)
                             Text(":")
-                                .font(.system(size: 20, weight: .medium))
+                                .font(Theme.font(20, weight: .medium))
                                 .foregroundStyle(Theme.textTertiary)
                             Text(rightScore.isEmpty ? "-" : rightScore)
-                                .font(.system(size: 28, weight: rightWins ? .heavy : .semibold))
+                                .font(Theme.font(28, weight: rightWins ? .heavy : .semibold))
                                 .monospacedDigit()
                                 .foregroundStyle(rightWins ? Theme.textPrimary : Theme.textSecondary)
                         }
                     } else {
                         Text("VS")
-                            .font(.system(size: 20, weight: .heavy))
+                            .font(Theme.font(20, weight: .heavy))
                             .foregroundStyle(Theme.textTertiary)
                     }
                     if !d.raterText.isEmpty {
                         Text(d.raterText)
-                            .font(.system(size: 11))
+                            .font(Theme.font(11))
                             .foregroundStyle(Theme.hot)
                             .padding(.horizontal, 8)
                             .padding(.vertical, 2)
@@ -277,7 +277,7 @@ struct MatchDetailView: View {
             if !metaItems.isEmpty {
                 Divider()
                 Text(metaItems.joined(separator: " · "))
-                    .font(.system(size: 11))
+                    .font(Theme.font(11))
                     .foregroundStyle(Theme.textTertiary)
                     .lineLimit(2)
                     .multilineTextAlignment(.center)
@@ -296,12 +296,12 @@ struct MatchDetailView: View {
             hupuLogo(logoUrl, size: 46)
             HStack(spacing: 4) {
                 Text(name.isEmpty ? "-" : name)
-                    .font(.system(size: 14, weight: isWinner ? .bold : .medium))
+                    .font(Theme.font(14, weight: isWinner ? .bold : .medium))
                     .foregroundStyle(Theme.textPrimary)
                     .lineLimit(1)
                 if !tag.isEmpty {
                     Text(tag)
-                        .font(.system(size: 9, weight: .semibold))
+                        .font(Theme.font(9, weight: .semibold))
                         .foregroundStyle(Theme.textTertiary)
                         .padding(.horizontal, 4)
                         .padding(.vertical, 1)
@@ -322,7 +322,7 @@ struct MatchDetailView: View {
                 Circle().fill(Theme.red).frame(width: 6, height: 6)
             }
             Text(label)
-                .font(.system(size: 11, weight: .semibold))
+                .font(Theme.font(11, weight: .semibold))
         }
         .foregroundStyle(isLive ? Theme.red : (isDone ? Theme.textSecondary : Theme.hot))
         .padding(.horizontal, 8)
@@ -333,13 +333,13 @@ struct MatchDetailView: View {
 
     private func quickPreviewHeader(_ m: MatchItem) -> some View {
         VStack(spacing: 8) {
-            Text(m.competition).font(.system(size: 12)).foregroundStyle(Theme.textTertiary)
+            Text(m.competition).font(Theme.font(12)).foregroundStyle(Theme.textTertiary)
             HStack {
                 if let s0 = m.sides.first {
                     teamColumn(logoUrl: s0.logo, name: s0.name, tag: "", isWinner: false)
                 }
                 Text(m.sides.count >= 2 && !m.sides[0].score.isEmpty ? "\(m.sides[0].score) : \(m.sides[1].score)" : "VS")
-                    .font(.system(size: 22, weight: .bold))
+                    .font(Theme.font(22, weight: .bold))
                     .foregroundStyle(Theme.textPrimary)
                 if m.sides.count >= 2 {
                     teamColumn(logoUrl: m.sides[1].logo, name: m.sides[1].name, tag: "", isWinner: false)
@@ -368,12 +368,12 @@ struct MatchDetailView: View {
             VStack(spacing: 6) {
                 HStack(spacing: 0) {
                     Text("球队")
-                        .font(.system(size: 11, weight: .medium))
+                        .font(Theme.font(11, weight: .medium))
                         .foregroundStyle(Theme.textTertiary)
                         .frame(width: 72, alignment: .leading)
                     ForEach(Array(quarter.labels.enumerated()), id: \.offset) { idx, lbl in
                         Text(lbl)
-                            .font(.system(size: 11, weight: idx == quarter.labels.count - 1 ? .bold : .medium))
+                            .font(Theme.font(11, weight: idx == quarter.labels.count - 1 ? .bold : .medium))
                             .foregroundStyle(Theme.textTertiary)
                             .frame(maxWidth: .infinity)
                     }
@@ -395,7 +395,7 @@ struct MatchDetailView: View {
             HStack(spacing: 5) {
                 hupuLogo(logo, size: 18)
                 Text(name)
-                    .font(.system(size: 12, weight: .medium))
+                    .font(Theme.font(12, weight: .medium))
                     .foregroundStyle(Theme.textPrimary)
                     .lineLimit(1)
             }
@@ -404,7 +404,7 @@ struct MatchDetailView: View {
             ForEach(Array(values.enumerated()), id: \.offset) { idx, val in
                 let isTotal = idx == values.count - 1
                 Text(val)
-                    .font(.system(size: 13, weight: isTotal ? .bold : .regular))
+                    .font(Theme.font(13, weight: isTotal ? .bold : .regular))
                     .monospacedDigit()
                     .foregroundStyle(isTotal ? Theme.textPrimary : Theme.textSecondary)
                     .frame(maxWidth: .infinity)
@@ -422,7 +422,7 @@ struct MatchDetailView: View {
                     withAnimation(.easeInOut(duration: 0.16)) { activeTab = tab }
                 } label: {
                     Text(tab.title)
-                        .font(.system(size: 14, weight: selected ? .bold : .medium))
+                        .font(Theme.font(14, weight: selected ? .bold : .medium))
                         .foregroundStyle(selected ? .white : Theme.textSecondary)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 9)
@@ -516,14 +516,14 @@ struct MatchDetailView: View {
             VStack(alignment: .leading, spacing: 12) {
                 HStack {
                     Text("本场数据帝")
-                        .font(.system(size: 15, weight: .bold))
+                        .font(Theme.font(15, weight: .bold))
                         .foregroundStyle(Theme.textPrimary)
                     Spacer()
                     Button {
                         withAnimation(.easeInOut(duration: 0.16)) { activeTab = .ratings }
                     } label: {
                         Text("参与球员评分")
-                            .font(.system(size: 12, weight: .medium))
+                            .font(Theme.font(12, weight: .medium))
                             .foregroundStyle(Theme.textSecondary)
                             .padding(.horizontal, 10)
                             .padding(.vertical, 5)
@@ -553,7 +553,7 @@ struct MatchDetailView: View {
                                 HStack(spacing: 6) {
                                     hupuLogo(row.leftPlayer.avatar, size: 26, fill: true)
                                     Text(row.leftPlayer.name)
-                                        .font(.system(size: 12, weight: .medium))
+                                        .font(Theme.font(12, weight: .medium))
                                         .foregroundStyle(Theme.textPrimary)
                                         .lineLimit(1)
                                         .minimumScaleFactor(0.8)
@@ -565,7 +565,7 @@ struct MatchDetailView: View {
                             .frame(maxWidth: .infinity)
 
                             Text(row.metric)
-                                .font(.system(size: 12, weight: .semibold))
+                                .font(Theme.font(12, weight: .semibold))
                                 .foregroundStyle(Theme.textPrimary)
                                 .frame(width: 54)
                                 .multilineTextAlignment(.center)
@@ -583,7 +583,7 @@ struct MatchDetailView: View {
                                     leaderValueBox(row.rightVal, highlight: rightLeads, color: colors.right)
                                     Spacer(minLength: 2)
                                     Text(row.rightPlayer.name)
-                                        .font(.system(size: 12, weight: .medium))
+                                        .font(Theme.font(12, weight: .medium))
                                         .foregroundStyle(Theme.textPrimary)
                                         .lineLimit(1)
                                         .minimumScaleFactor(0.8)
@@ -605,7 +605,7 @@ struct MatchDetailView: View {
                             Image(systemName: leadersExpanded ? "chevron.up" : "chevron.down")
                                 .font(.system(size: 10))
                         }
-                        .font(.system(size: 12))
+                        .font(Theme.font(12))
                         .foregroundStyle(Theme.textSecondary)
                         .frame(maxWidth: .infinity)
                         .padding(.top, 2)
@@ -623,7 +623,7 @@ struct MatchDetailView: View {
 
     private func leaderValueBox(_ val: Int, highlight: Bool, color: Color) -> some View {
         Text("\(val)")
-            .font(.system(size: 13, weight: .bold))
+            .font(Theme.font(13, weight: .bold))
             .monospacedDigit()
             .foregroundStyle(highlight ? .white : Theme.textSecondary)
             .frame(width: 36, height: 26)
@@ -659,11 +659,11 @@ struct MatchDetailView: View {
         return VStack(alignment: .leading, spacing: 10) {
             HStack {
                 Text("球员统计")
-                    .font(.system(size: 15, weight: .bold))
+                    .font(Theme.font(15, weight: .bold))
                     .foregroundStyle(Theme.textPrimary)
                 Spacer()
                 Text("点球员看投篮分布")
-                    .font(.system(size: 11))
+                    .font(Theme.font(11))
                     .foregroundStyle(Theme.textTertiary)
             }
             .padding(.horizontal, 14)
@@ -722,7 +722,7 @@ struct MatchDetailView: View {
                     } label: {
                         HStack(spacing: 4) {
                             Text("未出场球员 (\(dnpList.count))")
-                                .font(.system(size: 12, weight: .medium))
+                                .font(Theme.font(12, weight: .medium))
                                 .foregroundStyle(Theme.textSecondary)
                             Image(systemName: showDnpPlayers ? "chevron.up" : "chevron.down")
                                 .font(.system(size: 10))
@@ -733,7 +733,7 @@ struct MatchDetailView: View {
 
                     if showDnpPlayers {
                         Text(dnpList.map { p in p.number.isEmpty ? p.alias : "#\(p.number) \(p.alias)" }.joined(separator: " · "))
-                            .font(.system(size: 12))
+                            .font(Theme.font(12))
                             .foregroundStyle(Theme.textTertiary)
                     }
                 }
@@ -757,11 +757,11 @@ struct MatchDetailView: View {
                 HStack(spacing: 6) {
                     hupuLogo(logo, size: 18)
                     Text(name)
-                        .font(.system(size: 13, weight: sel ? .bold : .medium))
+                        .font(Theme.font(13, weight: sel ? .bold : .medium))
                         .lineLimit(1)
                     if !score.isEmpty {
                         Text(score)
-                            .font(.system(size: 13, weight: .bold))
+                            .font(Theme.font(13, weight: .bold))
                             .monospacedDigit()
                     }
                 }
@@ -786,11 +786,11 @@ struct MatchDetailView: View {
             HStack(spacing: 6) {
                 hupuLogo(logo, size: 18)
                 Text(name)
-                    .font(.system(size: 13, weight: sel ? .bold : .medium))
+                    .font(Theme.font(13, weight: sel ? .bold : .medium))
                     .lineLimit(1)
                 if !score.isEmpty {
                     Text(score)
-                        .font(.system(size: 13, weight: .bold))
+                        .font(Theme.font(13, weight: .bold))
                         .monospacedDigit()
                 }
             }
@@ -816,7 +816,7 @@ struct MatchDetailView: View {
         accent: Color? = nil
     ) -> some View {
         Text(text)
-            .font(.system(size: 11, weight: .semibold))
+            .font(Theme.font(11, weight: .semibold))
             .foregroundStyle(accent != nil ? Theme.textPrimary : Theme.textTertiary)
             .padding(.horizontal, alignment == .leading ? 12 : 0)
             .frame(width: width, height: 30, alignment: alignment)
@@ -830,7 +830,7 @@ struct MatchDetailView: View {
 
     private func boxGroupHeaderLeft(_ title: String) -> some View {
         Text(title)
-            .font(.system(size: 10, weight: .bold))
+            .font(Theme.font(10, weight: .bold))
             .foregroundStyle(Theme.textTertiary)
             .padding(.horizontal, 12)
             .frame(width: 112, height: 22, alignment: .leading)
@@ -855,18 +855,18 @@ struct MatchDetailView: View {
             HStack(spacing: 4) {
                 VStack(alignment: .leading, spacing: 1) {
                     Text(p.alias)
-                        .font(.system(size: 13, weight: .medium))
+                        .font(Theme.font(13, weight: .medium))
                         .foregroundStyle(Theme.textPrimary)
                         .lineLimit(1)
                     HStack(spacing: 3) {
                         if !p.number.isEmpty {
                             Text("#\(p.number)")
-                                .font(.system(size: 9))
+                                .font(Theme.font(9))
                                 .foregroundStyle(Theme.textTertiary)
                         }
                         if !p.position.isEmpty {
                             Text(p.position)
-                                .font(.system(size: 9))
+                                .font(Theme.font(9))
                                 .foregroundStyle(Theme.textTertiary)
                         }
                     }
@@ -956,7 +956,7 @@ struct MatchDetailView: View {
         color: Color = Theme.textPrimary
     ) -> some View {
         Text(text)
-            .font(.system(size: 12, weight: weight))
+            .font(Theme.font(12, weight: weight))
             .monospacedDigit()
             .foregroundStyle(color)
             .lineLimit(1)
@@ -978,7 +978,7 @@ struct MatchDetailView: View {
         return VStack(alignment: .leading, spacing: 10) {
             HStack {
                 Text("球队数据对比")
-                    .font(.system(size: 15, weight: .bold))
+                    .font(Theme.font(15, weight: .bold))
                     .foregroundStyle(Theme.textPrimary)
                 Spacer()
             }
@@ -986,11 +986,11 @@ struct MatchDetailView: View {
             HStack {
                 HStack(spacing: 6) {
                     hupuLogo(leftLogo, size: 18)
-                    Text(leftName).font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.textPrimary)
+                    Text(leftName).font(Theme.font(12, weight: .semibold)).foregroundStyle(Theme.textPrimary)
                 }
                 Spacer()
                 HStack(spacing: 6) {
-                    Text(rightName).font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.textPrimary)
+                    Text(rightName).font(Theme.font(12, weight: .semibold)).foregroundStyle(Theme.textPrimary)
                     hupuLogo(rightLogo, size: 18)
                 }
             }
@@ -1013,16 +1013,16 @@ struct MatchDetailView: View {
                     VStack(spacing: 4) {
                         HStack {
                             Text(lText)
-                                .font(.system(size: 12, weight: lLeads ? .bold : .regular))
+                                .font(Theme.font(12, weight: lLeads ? .bold : .regular))
                                 .monospacedDigit()
                                 .foregroundStyle(lLeads ? Theme.textPrimary : Theme.textSecondary)
                             Spacer()
                             Text(stat.name)
-                                .font(.system(size: 11))
+                                .font(Theme.font(11))
                                 .foregroundStyle(Theme.textTertiary)
                             Spacer()
                             Text(rText)
-                                .font(.system(size: 12, weight: rLeads ? .bold : .regular))
+                                .font(Theme.font(12, weight: rLeads ? .bold : .regular))
                                 .monospacedDigit()
                                 .foregroundStyle(rLeads ? Theme.textPrimary : Theme.textSecondary)
                         }
@@ -1047,7 +1047,7 @@ struct MatchDetailView: View {
                     withAnimation(.easeInOut(duration: 0.16)) { showAllTeamStats.toggle() }
                 } label: {
                     Text(showAllTeamStats ? "收起更多统计" : "展开全部 \(d.teamStats.count) 项统计")
-                        .font(.system(size: 12, weight: .medium))
+                        .font(Theme.font(12, weight: .medium))
                         .foregroundStyle(Theme.red)
                         .frame(maxWidth: .infinity)
                         .padding(.top, 4)
@@ -1070,7 +1070,7 @@ struct MatchDetailView: View {
         return VStack(alignment: .leading, spacing: 10) {
             HStack {
                 Text("双方阵容")
-                    .font(.system(size: 15, weight: .bold))
+                    .font(Theme.font(15, weight: .bold))
                     .foregroundStyle(Theme.textPrimary)
                 Spacer()
                 if let f = lineup?.formation, !f.isEmpty {
@@ -1086,7 +1086,7 @@ struct MatchDetailView: View {
             if let lineup {
                 if !lineup.starters.isEmpty {
                     Text("首发阵容 (\(lineup.starters.count))")
-                        .font(.system(size: 12, weight: .bold))
+                        .font(Theme.font(12, weight: .bold))
                         .foregroundStyle(Theme.textSecondary)
                         .padding(.top, 4)
                     ForEach(Array(lineup.starters.enumerated()), id: \.offset) { _, p in
@@ -1095,7 +1095,7 @@ struct MatchDetailView: View {
                 }
                 if !lineup.subs.isEmpty {
                     Text("替补名单 (\(lineup.subs.count))")
-                        .font(.system(size: 12, weight: .bold))
+                        .font(Theme.font(12, weight: .bold))
                         .foregroundStyle(Theme.textSecondary)
                         .padding(.top, 6)
                     ForEach(Array(lineup.subs.enumerated()), id: \.offset) { _, p in
@@ -1115,7 +1115,7 @@ struct MatchDetailView: View {
     private func footballPlayerRow(_ p: FootballLineupPlayer) -> some View {
         let row = HStack(spacing: 10) {
             Text(p.number.isEmpty ? "-" : p.number)
-                .font(.system(size: 12, weight: .bold))
+                .font(Theme.font(12, weight: .bold))
                 .monospacedDigit()
                 .foregroundStyle(Theme.textSecondary)
                 .frame(width: 24)
@@ -1123,25 +1123,25 @@ struct MatchDetailView: View {
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {
                     Text(p.name)
-                        .font(.system(size: 14, weight: .medium))
+                        .font(Theme.font(14, weight: .medium))
                         .foregroundStyle(Theme.textPrimary)
                         .lineLimit(1)
                     if !p.position.isEmpty {
                         Text(p.position)
-                            .font(.system(size: 10))
+                            .font(Theme.font(10))
                             .foregroundStyle(Theme.textTertiary)
                     }
                 }
                 if !p.events.isEmpty {
                     Text(p.events.joined(separator: "  "))
-                        .font(.system(size: 11))
+                        .font(Theme.font(11))
                         .foregroundStyle(Theme.textSecondary)
                 }
             }
             Spacer()
             if !p.rating.isEmpty {
                 Text(p.rating)
-                    .font(.system(size: 13, weight: .bold))
+                    .font(Theme.font(13, weight: .bold))
                     .monospacedDigit()
                     .foregroundStyle(Theme.hot)
                     .padding(.horizontal, 8)
@@ -1196,14 +1196,14 @@ struct MatchDetailView: View {
 
                 HStack(spacing: 8) {
                     Text(board.raterText.isEmpty ? "点击任意条目可五星打分与评论" : board.raterText)
-                        .font(.system(size: 12))
+                        .font(Theme.font(12))
                         .foregroundStyle(Theme.textTertiary)
                     Spacer()
                     ForEach(RatingSort.allCases, id: \.self) { s in
                         let sel = ratingSort == s
                         Button { ratingSort = s } label: {
                             Text(s.rawValue)
-                                .font(.system(size: 11, weight: sel ? .bold : .regular))
+                                .font(Theme.font(11, weight: sel ? .bold : .regular))
                                 .foregroundStyle(sel ? Theme.red : Theme.textSecondary)
                                 .padding(.horizontal, 8)
                                 .padding(.vertical, 4)
@@ -1247,7 +1247,7 @@ struct MatchDetailView: View {
             HStack(spacing: 5) {
                 if !logo.isEmpty { hupuLogo(logo, size: 16) }
                 Text(title)
-                    .font(.system(size: 12, weight: sel ? .bold : .medium))
+                    .font(Theme.font(12, weight: sel ? .bold : .medium))
             }
             .foregroundStyle(sel ? .white : Theme.textSecondary)
             .padding(.horizontal, 12)
@@ -1289,10 +1289,10 @@ struct MatchDetailView: View {
             if !report.summary.isEmpty {
                 VStack(alignment: .leading, spacing: 6) {
                     Text("比赛综述")
-                        .font(.system(size: 14, weight: .bold))
+                        .font(Theme.font(14, weight: .bold))
                         .foregroundStyle(Theme.textPrimary)
                     Text(report.summary)
-                        .font(.system(size: 14))
+                        .font(Theme.font(14))
                         .foregroundStyle(Theme.textSecondary)
                         .lineSpacing(5)
                 }
@@ -1306,14 +1306,14 @@ struct MatchDetailView: View {
             if !report.events.isEmpty {
                 VStack(alignment: .leading, spacing: 10) {
                     Text("比赛事件")
-                        .font(.system(size: 14, weight: .bold))
+                        .font(Theme.font(14, weight: .bold))
                         .foregroundStyle(Theme.textPrimary)
                     ForEach(Array(report.events.enumerated()), id: \.offset) { _, ev in
                         VStack(alignment: .leading, spacing: 6) {
                             HStack(alignment: .top, spacing: 8) {
                                 if !ev.time.isEmpty {
                                     Text(ev.time)
-                                        .font(.system(size: 11, weight: .bold))
+                                        .font(Theme.font(11, weight: .bold))
                                         .monospacedDigit()
                                         .foregroundStyle(ev.isKey ? .white : Theme.red)
                                         .padding(.horizontal, 6)
@@ -1321,7 +1321,7 @@ struct MatchDetailView: View {
                                         .background(ev.isKey ? Theme.red : Theme.red.opacity(0.1), in: Capsule())
                                 }
                                 Text(ev.title)
-                                    .font(.system(size: 14, weight: ev.isKey ? .semibold : .regular))
+                                    .font(Theme.font(14, weight: ev.isKey ? .semibold : .regular))
                                     .foregroundStyle(Theme.textPrimary)
                                     .fixedSize(horizontal: false, vertical: true)
                             }
@@ -1352,10 +1352,10 @@ struct MatchDetailView: View {
             if !report.lineupText.isEmpty {
                 VStack(alignment: .leading, spacing: 6) {
                     Text("出场阵容")
-                        .font(.system(size: 14, weight: .bold))
+                        .font(Theme.font(14, weight: .bold))
                         .foregroundStyle(Theme.textPrimary)
                     Text(report.lineupText)
-                        .font(.system(size: 13))
+                        .font(Theme.font(13))
                         .foregroundStyle(Theme.textSecondary)
                         .lineSpacing(4)
                 }
@@ -1375,23 +1375,23 @@ struct MatchDetailView: View {
             VStack(spacing: 14) {
                 VStack(spacing: 12) {
                     HStack {
-                        Text(hm.leagueType).font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.textSecondary)
+                        Text(hm.leagueType).font(Theme.font(13, weight: .semibold)).foregroundStyle(Theme.textSecondary)
                         Spacer()
                         Text(hm.status.isEmpty ? hm.desc : hm.status)
-                            .font(.system(size: 12, weight: .medium))
+                            .font(Theme.font(12, weight: .medium))
                             .foregroundStyle(hm.hasScore ? Theme.textSecondary : Theme.red)
                     }
                     HStack {
                         teamColumn(logoUrl: hm.homeLogo, name: hm.homeName, tag: "主", isWinner: false)
                         Text(hm.hasScore ? "\(hm.homeScore) : \(hm.awayScore)" : "VS")
-                            .font(.system(size: 26, weight: .heavy))
+                            .font(Theme.font(26, weight: .heavy))
                             .monospacedDigit()
                             .foregroundStyle(Theme.textPrimary)
                             .frame(minWidth: 96)
                         teamColumn(logoUrl: hm.awayLogo, name: hm.awayName, tag: "客", isWinner: false)
                     }
                     if !hm.matchTime.isEmpty {
-                        Text(hm.matchTime).font(.system(size: 12)).foregroundStyle(Theme.textTertiary)
+                        Text(hm.matchTime).font(Theme.font(12)).foregroundStyle(Theme.textTertiary)
                     }
                 }
                 .padding(18)
@@ -1408,7 +1408,7 @@ struct MatchDetailView: View {
 
     private func emptySectionCard(_ text: String) -> some View {
         Text(text)
-            .font(.system(size: 13))
+            .font(Theme.font(13))
             .foregroundStyle(Theme.textSecondary)
             .multilineTextAlignment(.center)
             .padding(24)
@@ -1459,15 +1459,15 @@ private struct ScoreTrendCard: View {
             HStack(spacing: 12) {
                 HStack(spacing: 4) {
                     RoundedRectangle(cornerRadius: 2).fill(leftColor).frame(width: 9, height: 9)
-                    Text(leftName).font(.system(size: 11, weight: .medium)).foregroundStyle(Theme.textPrimary)
+                    Text(leftName).font(Theme.font(11, weight: .medium)).foregroundStyle(Theme.textPrimary)
                 }
                 HStack(spacing: 4) {
                     RoundedRectangle(cornerRadius: 2).fill(rightColor).frame(width: 9, height: 9)
-                    Text(rightName).font(.system(size: 11, weight: .medium)).foregroundStyle(Theme.textPrimary)
+                    Text(rightName).font(Theme.font(11, weight: .medium)).foregroundStyle(Theme.textPrimary)
                 }
                 Spacer()
                 Text("滑动走势查看回合")
-                    .font(.system(size: 10))
+                    .font(Theme.font(10))
                     .foregroundStyle(Theme.textTertiary)
             }
 
@@ -1511,7 +1511,7 @@ private struct ScoreTrendCard: View {
                             let mid = (CGFloat(q.start - 1) + CGFloat(q.end)) * 0.5
                             let xMid = leftMargin + (mid / xMax) * chartW
                             let qText = Text(q.label)
-                                .font(.system(size: 10))
+                                .font(Theme.font(10))
                                 .foregroundStyle(Theme.textSecondary)
                             ctx.draw(qText, at: CGPoint(x: xMid, y: topPad + chartH + 12), anchor: .center)
                         }
@@ -1570,20 +1570,20 @@ private struct ScoreTrendCard: View {
                 VStack(alignment: .leading, spacing: 4) {
                     HStack {
                         Text(formatEventClock(ev))
-                            .font(.system(size: 12, weight: .bold))
+                            .font(Theme.font(12, weight: .bold))
                             .monospacedDigit()
                             .foregroundStyle(Theme.red)
                         Spacer()
                         let lScore = leftIsHome ? ev.homeScore : ev.awayScore
                         let rScore = leftIsHome ? ev.awayScore : ev.homeScore
                         Text("\(leftName)\(lScore)-\(rightName)\(rScore)")
-                            .font(.system(size: 12, weight: .bold))
+                            .font(Theme.font(12, weight: .bold))
                             .monospacedDigit()
                             .foregroundStyle(Theme.red)
                     }
                     if !ev.event.isEmpty {
                         Text(ev.event)
-                            .font(.system(size: 12))
+                            .font(Theme.font(12))
                             .foregroundStyle(Theme.textSecondary)
                             .lineLimit(2)
                     }
@@ -1677,7 +1677,7 @@ private struct MatchScoredItemCard: View {
                 VStack(alignment: .leading, spacing: 3) {
                     HStack(spacing: 6) {
                         Text(item.name)
-                            .font(.system(size: 15, weight: .semibold))
+                            .font(Theme.font(15, weight: .semibold))
                             .foregroundStyle(Theme.textPrimary)
                             .lineLimit(1)
                         if !roleLabel.isEmpty { hupuLabelTag(roleLabel) }
@@ -1685,25 +1685,25 @@ private struct MatchScoredItemCard: View {
                     }
                     if !item.stats.isEmpty {
                         Text(item.stats)
-                            .font(.system(size: 12))
+                            .font(Theme.font(12))
                             .foregroundStyle(Theme.textSecondary)
                             .lineLimit(1)
                     }
                     Text(item.commentCount > 0
                          ? "\(item.scoreCount) 人评分 · \(item.commentCount) 条评论"
                          : "\(item.scoreCount) 人评分")
-                        .font(.system(size: 11))
+                        .font(Theme.font(11))
                         .foregroundStyle(Theme.textTertiary)
                 }
                 Spacer(minLength: 8)
                 VStack(alignment: .trailing, spacing: 3) {
                     Text(String(format: "%.1f", item.score))
-                        .font(.system(size: 22, weight: .bold))
+                        .font(Theme.font(22, weight: .bold))
                         .monospacedDigit()
                         .foregroundStyle(scoreColor(item.score))
                     if !item.bizNo.isEmpty {
                         Text("打分")
-                            .font(.system(size: 10, weight: .semibold))
+                            .font(Theme.font(10, weight: .semibold))
                             .foregroundStyle(Theme.red)
                             .padding(.horizontal, 7)
                             .padding(.vertical, 2)
@@ -1715,13 +1715,13 @@ private struct MatchScoredItemCard: View {
             if !item.hotComment.isEmpty {
                 HStack(alignment: .top, spacing: 6) {
                     Text("热评")
-                        .font(.system(size: 10, weight: .bold))
+                        .font(Theme.font(10, weight: .bold))
                         .foregroundStyle(Theme.hot)
                         .padding(.horizontal, 5)
                         .padding(.vertical, 1)
                         .background(Theme.hot.opacity(0.12), in: RoundedRectangle(cornerRadius: 4))
                     Text(item.hotComment.replacingOccurrences(of: "\n", with: " "))
-                        .font(.system(size: 12))
+                        .font(Theme.font(12))
                         .foregroundStyle(Theme.textSecondary)
                         .lineLimit(2)
                         .fixedSize(horizontal: false, vertical: true)

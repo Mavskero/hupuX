@@ -73,7 +73,7 @@ struct TeamZoneHeaderBanner: View {
             VStack(spacing: 5) {
                 rankLabel(h)
                 Text("排名")
-                    .font(.system(size: 12))
+                    .font(Theme.font(12))
                     .foregroundStyle(.white.opacity(0.82))
             }
             .frame(maxWidth: .infinity)
@@ -144,18 +144,18 @@ struct TeamZoneHeaderBanner: View {
             TeamLogoImage(url: entry.header.logoLink, size: 46)
             VStack(alignment: .leading, spacing: 3) {
                 Text(entry.header.fullName.isEmpty ? entry.header.name : entry.header.fullName)
-                    .font(.system(size: 17, weight: .bold))
+                    .font(Theme.font(17, weight: .bold))
                     .foregroundStyle(.white)
                 HStack(spacing: 10) {
                     if !entry.header.arena.isEmpty {
                         Text("主场：\(entry.header.arena)")
-                            .font(.system(size: 12))
+                            .font(Theme.font(12))
                             .foregroundStyle(.white.opacity(0.85))
                             .lineLimit(1)
                     }
                     if let zd = zoneDetail, !zd.followedUserNum.isEmpty {
                         Text("成员 \(zd.followedUserNum)")
-                            .font(.system(size: 12))
+                            .font(Theme.font(12))
                             .foregroundStyle(.white.opacity(0.8))
                     }
                 }
@@ -318,7 +318,7 @@ struct TeamZoneTabBar: View {
         } label: {
             VStack(spacing: 6) {
                 Text(tab.rawValue)
-                    .font(.system(size: 15, weight: isSel ? .bold : .regular))
+                    .font(Theme.font(15, weight: isSel ? .bold : .regular))
                     .foregroundStyle(isSel ? Theme.textPrimary : Theme.textSecondary)
                     .lineLimit(1)
                     .fixedSize(horizontal: true, vertical: false)
@@ -352,22 +352,22 @@ struct TeamNewsTabContent: View {
                         HStack(alignment: .top, spacing: 12) {
                             VStack(alignment: .leading, spacing: 8) {
                                 Text(item.title)
-                                    .font(.system(size: 15, weight: .medium))
+                                    .font(Theme.font(15, weight: .medium))
                                     .foregroundStyle(Theme.textPrimary)
                                     .lineLimit(3)
                                     .multilineTextAlignment(.leading)
                                 HStack(spacing: 10) {
                                     if !item.publishTime.isEmpty {
                                         Text(shortPublishTime(item.publishTime))
-                                            .font(.system(size: 11))
+                                            .font(Theme.font(11))
                                             .foregroundStyle(Theme.textTertiary)
                                     }
                                     Text("💬 \(item.replies)")
-                                        .font(.system(size: 11))
+                                        .font(Theme.font(11))
                                         .foregroundStyle(Theme.textTertiary)
                                     if item.lights > 0 {
                                         Text("🔥 \(item.lights)")
-                                            .font(.system(size: 11))
+                                            .font(Theme.font(11))
                                             .foregroundStyle(Theme.textTertiary)
                                     }
                                 }
@@ -449,7 +449,7 @@ struct TeamScheduleTabContent: View {
                         scope = option
                     } label: {
                         Text(option.rawValue)
-                            .font(.system(size: 13, weight: sel ? .bold : .regular))
+                            .font(Theme.font(13, weight: sel ? .bold : .regular))
                             .foregroundStyle(sel ? .white : Theme.textSecondary)
                             .padding(.horizontal, 12)
                             .padding(.vertical, 6)
@@ -459,7 +459,7 @@ struct TeamScheduleTabContent: View {
                 }
                 Spacer()
                 Text("\(filteredMatches.count) 场")
-                    .font(.system(size: 12))
+                    .font(Theme.font(12))
                     .foregroundStyle(Theme.textTertiary)
             }
 
@@ -487,17 +487,17 @@ struct TeamScheduleTabContent: View {
         return VStack(spacing: 8) {
             HStack(spacing: 6) {
                 Text(m.shortDateText)
-                    .font(.system(size: 12, weight: .semibold))
+                    .font(Theme.font(12, weight: .semibold))
                     .foregroundStyle(isAnchor ? Theme.red : Theme.textSecondary)
                 if !m.timeOnlyText.isEmpty {
                     Text(m.timeOnlyText)
-                        .font(.system(size: 11))
+                        .font(Theme.font(11))
                         .monospacedDigit()
                         .foregroundStyle(Theme.textTertiary)
                 }
                 if !m.competitionStageDesc.isEmpty {
                     Text(m.competitionStageDesc)
-                        .font(.system(size: 10, weight: .medium))
+                        .font(Theme.font(10, weight: .medium))
                         .foregroundStyle(Theme.textSecondary)
                         .padding(.horizontal, 5)
                         .padding(.vertical, 1.5)
@@ -505,7 +505,7 @@ struct TeamScheduleTabContent: View {
                 }
                 Spacer()
                 Text(isTeamHome ? "主场" : "客场")
-                    .font(.system(size: 10, weight: .semibold))
+                    .font(Theme.font(10, weight: .semibold))
                     .foregroundStyle(isTeamHome ? Color(hex: 0x1D5CE0) : Theme.textSecondary)
                     .padding(.horizontal, 6)
                     .padding(.vertical, 2)
@@ -513,21 +513,21 @@ struct TeamScheduleTabContent: View {
 
                 if m.isFinished {
                     Text(won ? "胜" : "负")
-                        .font(.system(size: 11, weight: .bold))
+                        .font(Theme.font(11, weight: .bold))
                         .foregroundStyle(.white)
                         .padding(.horizontal, 7)
                         .padding(.vertical, 2)
                         .background(won ? Color(hex: 0x1E9E5A) : Theme.red, in: Capsule())
                 } else if m.isLive {
                     Text("进行中")
-                        .font(.system(size: 11, weight: .bold))
+                        .font(Theme.font(11, weight: .bold))
                         .foregroundStyle(.white)
                         .padding(.horizontal, 7)
                         .padding(.vertical, 2)
                         .background(Theme.red, in: Capsule())
                 } else {
                     Text("未开始")
-                        .font(.system(size: 11))
+                        .font(Theme.font(11))
                         .foregroundStyle(Theme.textTertiary)
                 }
             }
@@ -535,7 +535,7 @@ struct TeamScheduleTabContent: View {
             HStack(spacing: 8) {
                 HStack(spacing: 6) {
                     Text(m.homeTeamName)
-                        .font(.system(size: 14, weight: isTeamHome ? .bold : .regular))
+                        .font(Theme.font(14, weight: isTeamHome ? .bold : .regular))
                         .foregroundStyle(Theme.textPrimary)
                         .lineLimit(1)
                     TeamLogoImage(url: m.homeTeamLogo, size: 26)
@@ -544,12 +544,12 @@ struct TeamScheduleTabContent: View {
 
                 if m.isUpcoming {
                     Text("VS")
-                        .font(.system(size: 13, weight: .bold))
+                        .font(Theme.font(13, weight: .bold))
                         .foregroundStyle(Theme.textTertiary)
                         .frame(minWidth: 62)
                 } else {
                     Text("\(m.homeScore) : \(m.awayScore)")
-                        .font(.system(size: 16, weight: .bold))
+                        .font(Theme.font(16, weight: .bold))
                         .monospacedDigit()
                         .foregroundStyle(m.isLive ? Theme.red : Theme.textPrimary)
                         .frame(minWidth: 68)
@@ -558,7 +558,7 @@ struct TeamScheduleTabContent: View {
                 HStack(spacing: 6) {
                     TeamLogoImage(url: m.awayTeamLogo, size: 26)
                     Text(m.awayTeamName)
-                        .font(.system(size: 14, weight: !isTeamHome ? .bold : .regular))
+                        .font(Theme.font(14, weight: !isTeamHome ? .bold : .regular))
                         .foregroundStyle(Theme.textPrimary)
                         .lineLimit(1)
                 }
@@ -609,7 +609,7 @@ struct TeamPlayersTabContent: View {
             if !managers.isEmpty {
                 VStack(alignment: .leading, spacing: 8) {
                     Text("教练组")
-                        .font(.system(size: 13, weight: .bold))
+                        .font(Theme.font(13, weight: .bold))
                         .foregroundStyle(Theme.textSecondary)
                         .padding(.horizontal, 4)
                     ForEach(managers) { m in
@@ -617,17 +617,17 @@ struct TeamPlayersTabContent: View {
                             PlayerHeadshot(url: m.photo, size: 42)
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(m.name)
-                                    .font(.system(size: 15, weight: .semibold))
+                                    .font(Theme.font(15, weight: .semibold))
                                     .foregroundStyle(Theme.textPrimary)
                                 if !m.engName.isEmpty {
                                     Text(m.engName)
-                                        .font(.system(size: 12))
+                                        .font(Theme.font(12))
                                         .foregroundStyle(Theme.textTertiary)
                                 }
                             }
                             Spacer()
                             Text(m.categoryName)
-                                .font(.system(size: 11, weight: .medium))
+                                .font(Theme.font(11, weight: .medium))
                                 .foregroundStyle(Theme.textSecondary)
                                 .padding(.horizontal, 8)
                                 .padding(.vertical, 3)
@@ -641,7 +641,7 @@ struct TeamPlayersTabContent: View {
 
             HStack(spacing: 6) {
                 Text("球员名单 (\(players.count))")
-                    .font(.system(size: 13, weight: .bold))
+                    .font(Theme.font(13, weight: .bold))
                     .foregroundStyle(Theme.textSecondary)
                 Spacer()
                 ScrollView(.horizontal, showsIndicators: false) {
@@ -650,7 +650,7 @@ struct TeamPlayersTabContent: View {
                             let sel = sortKey == k
                             Button { sortKey = k } label: {
                                 Text(k.rawValue)
-                                    .font(.system(size: 11, weight: sel ? .bold : .regular))
+                                    .font(Theme.font(11, weight: sel ? .bold : .regular))
                                     .foregroundStyle(sel ? .white : Theme.textSecondary)
                                     .padding(.horizontal, 9)
                                     .padding(.vertical, 4)
@@ -685,22 +685,22 @@ struct TeamPlayersTabContent: View {
                 HStack(spacing: 6) {
                     if !p.number.isEmpty {
                         Text("#\(p.number)")
-                            .font(.system(size: 12, weight: .bold))
+                            .font(Theme.font(12, weight: .bold))
                             .monospacedDigit()
                             .foregroundStyle(Theme.red)
                     }
                     Text(p.name)
-                        .font(.system(size: 15, weight: .semibold))
+                        .font(Theme.font(15, weight: .semibold))
                         .foregroundStyle(Theme.textPrimary)
                         .lineLimit(1)
                     if !p.position.isEmpty {
                         Text(p.position)
-                            .font(.system(size: 11))
+                            .font(Theme.font(11))
                             .foregroundStyle(Theme.textTertiary)
                     }
                     if p.isInjured {
                         Text("伤病")
-                            .font(.system(size: 10, weight: .bold))
+                            .font(Theme.font(10, weight: .bold))
                             .foregroundStyle(.white)
                             .padding(.horizontal, 5)
                             .padding(.vertical, 1)
@@ -715,7 +715,7 @@ struct TeamPlayersTabContent: View {
                     Text("命中 \(p.fgp)")
                     if p.tpp != "-" { Text("三分 \(p.tpp)") }
                 }
-                .font(.system(size: 11))
+                .font(Theme.font(11))
                 .foregroundStyle(Theme.textTertiary)
                 .lineLimit(1)
             }
@@ -733,11 +733,11 @@ struct TeamPlayersTabContent: View {
     private func statPill(_ value: String, _ label: String, highlight: Bool) -> some View {
         VStack(spacing: 2) {
             Text(value)
-                .font(.system(size: 14, weight: highlight ? .bold : .semibold))
+                .font(Theme.font(14, weight: highlight ? .bold : .semibold))
                 .monospacedDigit()
                 .foregroundStyle(highlight ? Theme.red : Theme.textPrimary)
             Text(label)
-                .font(.system(size: 10))
+                .font(Theme.font(10))
                 .foregroundStyle(Theme.textTertiary)
         }
         .frame(minWidth: 30)
@@ -796,7 +796,7 @@ struct TeamStatsTabContent: View {
                 Spacer()
                 if !entry.currentSeason.isEmpty {
                     Text("\(entry.currentSeason) 赛季")
-                        .font(.system(size: 12))
+                        .font(Theme.font(12))
                         .foregroundStyle(Theme.textTertiary)
                 }
             }
@@ -807,7 +807,7 @@ struct TeamStatsTabContent: View {
                 ForEach(groupedMetrics, id: \.category) { group in
                     VStack(alignment: .leading, spacing: 10) {
                         Text(group.category)
-                            .font(.system(size: 14, weight: .bold))
+                            .font(Theme.font(14, weight: .bold))
                             .foregroundStyle(Theme.textPrimary)
                         LazyVGrid(
                             columns: [GridItem(.adaptive(minimum: 150), spacing: 8)],
@@ -828,7 +828,7 @@ struct TeamStatsTabContent: View {
                 VStack(alignment: .leading, spacing: 10) {
                     HStack {
                         Text("历年球队数据")
-                            .font(.system(size: 14, weight: .bold))
+                            .font(Theme.font(14, weight: .bold))
                             .foregroundStyle(Theme.textPrimary)
                         Spacer()
                         Picker("模式", selection: $historyMode) {
@@ -850,13 +850,13 @@ struct TeamStatsTabContent: View {
         return VStack(alignment: .leading, spacing: 6) {
             HStack {
                 Text(m.cnName)
-                    .font(.system(size: 12))
+                    .font(Theme.font(12))
                     .foregroundStyle(Theme.textSecondary)
                     .lineLimit(1)
                 Spacer(minLength: 4)
                 if m.rank > 0 {
                     Text("第\(m.rank)")
-                        .font(.system(size: 10, weight: .bold))
+                        .font(Theme.font(10, weight: .bold))
                         .monospacedDigit()
                         .foregroundStyle(m.rank <= 5 ? Theme.red : Theme.textSecondary)
                         .padding(.horizontal, 5)
@@ -868,7 +868,7 @@ struct TeamStatsTabContent: View {
                 }
             }
             Text(m.quota)
-                .font(.system(size: 18, weight: .bold))
+                .font(Theme.font(18, weight: .bold))
                 .monospacedDigit()
                 .foregroundStyle(Theme.textPrimary)
             GeometryReader { geo in
@@ -882,7 +882,7 @@ struct TeamStatsTabContent: View {
             .frame(height: 4)
             if !m.leagueAvgValue.isEmpty {
                 Text("联盟均值 \(m.leagueAvgValue)")
-                    .font(.system(size: 10))
+                    .font(Theme.font(10))
                     .foregroundStyle(Theme.textTertiary)
             }
         }
@@ -910,7 +910,7 @@ struct TeamStatsTabContent: View {
                 HStack(spacing: 0) {
                     ForEach(Array(header.enumerated()), id: \.offset) { idx, col in
                         Text(col)
-                            .font(.system(size: 11, weight: .semibold))
+                            .font(Theme.font(11, weight: .semibold))
                             .foregroundStyle(Theme.textSecondary)
                             .frame(width: idx == 0 ? 58 : (idx == 2 ? 66 : 52), alignment: idx == 0 ? .leading : .trailing)
                     }
@@ -921,7 +921,7 @@ struct TeamStatsTabContent: View {
                     HStack(spacing: 0) {
                         ForEach(Array(row.enumerated()), id: \.offset) { cIdx, cell in
                             Text(cell)
-                                .font(.system(size: 11, weight: cIdx == 0 ? .semibold : .regular))
+                                .font(Theme.font(11, weight: cIdx == 0 ? .semibold : .regular))
                                 .monospacedDigit()
                                 .foregroundStyle(cIdx == 0 ? Theme.textPrimary : Theme.textSecondary)
                                 .frame(width: cIdx == 0 ? 58 : (cIdx == 2 ? 66 : 52), alignment: cIdx == 0 ? .leading : .trailing)
@@ -954,12 +954,12 @@ struct TeamSalaryTabContent: View {
                             VStack(alignment: .leading, spacing: 6) {
                                 HStack {
                                     Text(plate.title)
-                                        .font(.system(size: 12, weight: .semibold))
+                                        .font(Theme.font(12, weight: .semibold))
                                         .foregroundStyle(Theme.textSecondary)
                                     Spacer()
                                     if let rank = plate.allianceRankingNum, rank > 0 {
                                         Text("联盟第\(rank)")
-                                            .font(.system(size: 10, weight: .medium))
+                                            .font(Theme.font(10, weight: .medium))
                                             .foregroundStyle(Theme.red)
                                             .padding(.horizontal, 6)
                                             .padding(.vertical, 2)
@@ -967,7 +967,7 @@ struct TeamSalaryTabContent: View {
                                     }
                                 }
                                 Text(plate.value)
-                                    .font(.system(size: 19, weight: .bold))
+                                    .font(Theme.font(19, weight: .bold))
                                     .monospacedDigit()
                                     .foregroundStyle(Theme.textPrimary)
                                 ForEach(Array(plate.details.enumerated()), id: \.offset) { _, d in
@@ -976,7 +976,7 @@ struct TeamSalaryTabContent: View {
                                         Spacer()
                                         Text(d.value).foregroundStyle(Theme.textSecondary).monospacedDigit()
                                     }
-                                    .font(.system(size: 11))
+                                    .font(Theme.font(11))
                                 }
                             }
                             .padding(12)
@@ -990,12 +990,12 @@ struct TeamSalaryTabContent: View {
                     VStack(alignment: .leading, spacing: 10) {
                         HStack {
                             Text("球员薪资明细")
-                                .font(.system(size: 14, weight: .bold))
+                                .font(Theme.font(14, weight: .bold))
                                 .foregroundStyle(Theme.textPrimary)
                             Spacer()
                             if !salary.lastModifyDate.isEmpty {
                                 Text("更新于 \(salary.lastModifyDate)")
-                                    .font(.system(size: 10))
+                                    .font(Theme.font(10))
                                     .foregroundStyle(Theme.textTertiary)
                             }
                         }
@@ -1004,12 +1004,12 @@ struct TeamSalaryTabContent: View {
                             VStack(alignment: .leading, spacing: 0) {
                                 HStack(spacing: 8) {
                                     Text("球员")
-                                        .font(.system(size: 11, weight: .semibold))
+                                        .font(Theme.font(11, weight: .semibold))
                                         .foregroundStyle(Theme.textSecondary)
                                         .frame(width: 112, alignment: .leading)
                                     ForEach(Array(salary.seasonHeads.enumerated()), id: \.offset) { _, head in
                                         Text(head.replacingOccurrences(of: "赛季", with: ""))
-                                            .font(.system(size: 11, weight: .semibold))
+                                            .font(Theme.font(11, weight: .semibold))
                                             .foregroundStyle(Theme.textSecondary)
                                             .frame(width: 72, alignment: .trailing)
                                     }
@@ -1022,12 +1022,12 @@ struct TeamSalaryTabContent: View {
                                             PlayerHeadshot(url: player.avatarUrl, size: 28)
                                             VStack(alignment: .leading, spacing: 1) {
                                                 Text(player.playerName)
-                                                    .font(.system(size: 12, weight: .medium))
+                                                    .font(Theme.font(12, weight: .medium))
                                                     .foregroundStyle(Theme.textPrimary)
                                                     .lineLimit(1)
                                                 if !player.age.isEmpty {
                                                     Text(player.age)
-                                                        .font(.system(size: 10))
+                                                        .font(Theme.font(10))
                                                         .foregroundStyle(Theme.textTertiary)
                                                 }
                                             }
@@ -1037,16 +1037,16 @@ struct TeamSalaryTabContent: View {
                                         ForEach(Array(player.seasonSalaries.enumerated()), id: \.offset) { _, cell in
                                             VStack(alignment: .trailing, spacing: 2) {
                                                 Text(cell.seasonSalary)
-                                                    .font(.system(size: 12, weight: cell.seasonSalary == "-" ? .regular : .semibold))
+                                                    .font(Theme.font(12, weight: cell.seasonSalary == "-" ? .regular : .semibold))
                                                     .monospacedDigit()
                                                     .foregroundStyle(cell.seasonSalary == "-" ? Theme.textTertiary : Theme.textPrimary)
                                                 if !cell.salaryOption.isEmpty {
                                                     Text(cell.salaryOption)
-                                                        .font(.system(size: 9, weight: .medium))
+                                                        .font(Theme.font(9, weight: .medium))
                                                         .foregroundStyle(Color.blue)
                                                 } else if !cell.restrictedType.isEmpty {
                                                     Text(cell.restrictedType)
-                                                        .font(.system(size: 9, weight: .medium))
+                                                        .font(Theme.font(9, weight: .medium))
                                                         .foregroundStyle(Color.orange)
                                                 }
                                             }
@@ -1085,11 +1085,11 @@ struct TeamInfoTabContent: View {
                     TeamLogoImage(url: entry.header.logoLink, size: 52)
                     VStack(alignment: .leading, spacing: 3) {
                         Text(entry.header.fullName.isEmpty ? entry.header.name : entry.header.fullName)
-                            .font(.system(size: 17, weight: .bold))
+                            .font(Theme.font(17, weight: .bold))
                             .foregroundStyle(Theme.textPrimary)
                         if !entry.header.enName.isEmpty {
                             Text(entry.header.enName)
-                                .font(.system(size: 12))
+                                .font(Theme.font(12))
                                 .foregroundStyle(Theme.textTertiary)
                         }
                     }
@@ -1113,7 +1113,7 @@ struct TeamInfoTabContent: View {
             if !entry.honors.isEmpty {
                 VStack(alignment: .leading, spacing: 10) {
                     Text("球队荣誉")
-                        .font(.system(size: 14, weight: .bold))
+                        .font(Theme.font(14, weight: .bold))
                         .foregroundStyle(Theme.textPrimary)
                     ForEach(entry.honors) { honor in
                         VStack(alignment: .leading, spacing: 6) {
@@ -1122,11 +1122,11 @@ struct TeamInfoTabContent: View {
                                     .font(.system(size: 13))
                                     .foregroundStyle(Color(hex: 0xD49B1A))
                                 Text("\(honor.title) × \(honor.seasons.count)")
-                                    .font(.system(size: 14, weight: .semibold))
+                                    .font(Theme.font(14, weight: .semibold))
                                     .foregroundStyle(Theme.textPrimary)
                             }
                             Text(honor.seasons.joined(separator: " · "))
-                                .font(.system(size: 12))
+                                .font(Theme.font(12))
                                 .foregroundStyle(Theme.textSecondary)
                         }
                         .padding(10)
@@ -1142,13 +1142,13 @@ struct TeamInfoTabContent: View {
             if !entry.retiredPlayers.isEmpty {
                 VStack(alignment: .leading, spacing: 10) {
                     Text("退役球衣")
-                        .font(.system(size: 14, weight: .bold))
+                        .font(Theme.font(14, weight: .bold))
                         .foregroundStyle(Theme.textPrimary)
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 155), spacing: 8)], spacing: 8) {
                         ForEach(entry.retiredPlayers) { p in
                             HStack(spacing: 10) {
                                 Text(p.shirtNumber)
-                                    .font(.system(size: 18, weight: .heavy))
+                                    .font(Theme.font(18, weight: .heavy))
                                     .monospacedDigit()
                                     .foregroundStyle(.white)
                                     .frame(width: 40, height: 40)
@@ -1158,18 +1158,18 @@ struct TeamInfoTabContent: View {
                                     )
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(p.playerName)
-                                        .font(.system(size: 13, weight: .semibold))
+                                        .font(Theme.font(13, weight: .semibold))
                                         .foregroundStyle(Theme.textPrimary)
                                         .lineLimit(1)
                                     if !p.position.isEmpty || !p.retiredTime.isEmpty {
                                         Text([p.position, p.retiredTime.isEmpty ? "" : "\(p.retiredTime)退役"].filter { !$0.isEmpty }.joined(separator: " · "))
-                                            .font(.system(size: 10))
+                                            .font(Theme.font(10))
                                             .foregroundStyle(Theme.textTertiary)
                                             .lineLimit(1)
                                     }
                                     if !p.careerTime.isEmpty {
                                         Text(p.careerTime)
-                                            .font(.system(size: 10))
+                                            .font(Theme.font(10))
                                             .foregroundStyle(Theme.textTertiary)
                                             .lineLimit(1)
                                     }
@@ -1190,7 +1190,7 @@ struct TeamInfoTabContent: View {
                 VStack(alignment: .leading, spacing: 10) {
                     HStack {
                         Text("队史纪录")
-                            .font(.system(size: 14, weight: .bold))
+                            .font(Theme.font(14, weight: .bold))
                             .foregroundStyle(Theme.textPrimary)
                         Spacer()
                         Picker("阶段", selection: $recordStage) {
@@ -1202,7 +1202,7 @@ struct TeamInfoTabContent: View {
                     }
                     if records.isEmpty {
                         Text("暂无纪录")
-                            .font(.system(size: 12))
+                            .font(Theme.font(12))
                             .foregroundStyle(Theme.textTertiary)
                             .padding(.vertical, 8)
                     } else {
@@ -1213,15 +1213,15 @@ struct TeamInfoTabContent: View {
                                     PlayerHeadshot(url: r.photo, size: 36)
                                     VStack(alignment: .leading, spacing: 2) {
                                         Text(r.chineseName)
-                                            .font(.system(size: 13, weight: .semibold))
+                                            .font(Theme.font(13, weight: .semibold))
                                             .foregroundStyle(Theme.textPrimary)
                                         Text(r.playerName)
-                                            .font(.system(size: 12))
+                                            .font(Theme.font(12))
                                             .foregroundStyle(Theme.textSecondary)
                                     }
                                     Spacer()
                                     Text(r.value)
-                                        .font(.system(size: 16, weight: .bold))
+                                        .font(Theme.font(16, weight: .bold))
                                         .monospacedDigit()
                                         .foregroundStyle(Theme.red)
                                 }
@@ -1239,11 +1239,11 @@ struct TeamInfoTabContent: View {
     private func infoLine(_ label: String, _ value: String) -> some View {
         HStack {
             Text(label)
-                .font(.system(size: 13))
+                .font(Theme.font(13))
                 .foregroundStyle(Theme.textSecondary)
             Spacer()
             Text(value)
-                .font(.system(size: 13, weight: .medium))
+                .font(Theme.font(13, weight: .medium))
                 .foregroundStyle(Theme.textPrimary)
                 .multilineTextAlignment(.trailing)
         }
@@ -1294,7 +1294,7 @@ private struct TeamEmptyCard: View {
 
     var body: some View {
         Text(text)
-            .font(.system(size: 13))
+            .font(Theme.font(13))
             .foregroundStyle(Theme.textTertiary)
             .frame(maxWidth: .infinity)
             .padding(.vertical, 36)

@@ -82,7 +82,7 @@ struct PostRow: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             if !post.videoDuration.isEmpty {
                 Text(post.videoDuration)
-                    .font(.system(size: 9, weight: .semibold))
+                    .font(Theme.font(9, weight: .semibold))
                     .monospacedDigit()
                     .foregroundStyle(.white)
                     .padding(.horizontal, 4)
@@ -96,7 +96,7 @@ struct PostRow: View {
     private var hotReplyQuote: some View {
         HStack(alignment: .top, spacing: 6) {
             Text("亮评")
-                .font(.system(size: 10, weight: .bold))
+                .font(Theme.font(10, weight: .bold))
                 .foregroundStyle(Theme.hot)
                 .padding(.horizontal, 5)
                 .padding(.vertical, 1)
@@ -109,13 +109,13 @@ struct PostRow: View {
                     Text(post.hotReplyContent).foregroundStyle(Theme.textSecondary)
                 }
             }
-            .font(.system(size: 12))
+            .font(Theme.font(12))
             .lineLimit(2)
             .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 4)
             if post.hotReplyLights > 0 {
                 Text("👍 \(post.hotReplyLights)")
-                    .font(.system(size: 10))
+                    .font(Theme.font(10))
                     .monospacedDigit()
                     .foregroundStyle(Theme.textTertiary)
             }
@@ -128,9 +128,9 @@ struct PostRow: View {
 
     private func title(lines: Int) -> some View {
         Text(post.title)
-            .font(.system(size: 15))
+            .font(Theme.font(15))
             .foregroundStyle(Theme.textPrimary)
-            .lineSpacing(5)
+            .lineSpacing(Theme.scaled(4))
             .lineLimit(lines)
             .multilineTextAlignment(.leading)
     }
@@ -141,7 +141,7 @@ struct PostRow: View {
         HStack(spacing: 0) {
             if !post.label.isEmpty {
                 Text(post.label)
-                    .font(.system(size: 11))
+                    .font(Theme.font(11))
                     .foregroundStyle(Theme.textSecondary)
                     .padding(.horizontal, 6)
                     .padding(.vertical, 2)
@@ -151,17 +151,17 @@ struct PostRow: View {
             }
             if !post.time.isEmpty {
                 Text(post.time)
-                    .font(.system(size: 11))
+                    .font(Theme.font(11))
                     .foregroundStyle(Theme.textTertiary)
                     .padding(.trailing, 8)
             }
             Text("💬 \(post.replies)")
-                .font(.system(size: 12))
+                .font(Theme.font(12))
                 .foregroundStyle(Theme.textTertiary)
                 .padding(.trailing, 10)
             if post.lights > 0 {
                 Text("🔥 \(post.lights)")
-                    .font(.system(size: 12))
+                    .font(Theme.font(12))
                     .foregroundStyle(Theme.textTertiary)
             }
             Spacer(minLength: 0)

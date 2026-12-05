@@ -35,7 +35,7 @@ struct MessageView: View {
             ForEach(tabs, id: \.key) { tab in
                 let isSel = selected == tab.key
                 Text(tab.label)
-                    .font(.system(size: 14, weight: isSel ? .bold : .regular))
+                    .font(Theme.font(14, weight: isSel ? .bold : .regular))
                     .foregroundStyle(isSel ? Theme.red : Theme.textSecondary)
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 12)
@@ -84,24 +84,24 @@ struct MessageView: View {
                 .frame(width: 36, height: 36)
                 .clipShape(Circle())
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(item.username).font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.textPrimary)
+                    Text(item.username).font(Theme.font(13, weight: .semibold)).foregroundStyle(Theme.textPrimary)
                     if !item.publishTime.isEmpty {
-                        Text(item.publishTime).font(.system(size: 11)).foregroundStyle(Theme.textTertiary)
+                        Text(item.publishTime).font(Theme.font(11)).foregroundStyle(Theme.textTertiary)
                     }
                 }
                 Spacer()
                 if item.lightNum > 0 {
-                    Text("👍 \(item.lightNum)").font(.system(size: 12)).foregroundStyle(Theme.textTertiary)
+                    Text("👍 \(item.lightNum)").font(Theme.font(12)).foregroundStyle(Theme.textTertiary)
                 }
             }
             if !item.postContent.isEmpty {
                 Text(HTMLText.plain(item.postContent))
-                    .font(.system(size: 14)).foregroundStyle(Theme.textPrimary)
+                    .font(Theme.font(14)).foregroundStyle(Theme.textPrimary)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
             if !item.threadTitle.isEmpty {
                 Text(item.threadTitle)
-                    .font(.system(size: 12)).foregroundStyle(Theme.textSecondary)
+                    .font(Theme.font(12)).foregroundStyle(Theme.textSecondary)
                     .lineLimit(1)
                     .padding(8)
                     .frame(maxWidth: .infinity, alignment: .leading)

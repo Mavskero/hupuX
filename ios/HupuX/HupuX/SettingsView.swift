@@ -10,6 +10,7 @@ import Shared
 
 struct SettingsView: View {
     @ObservedObject private var session = Session.shared
+    @State private var fontSettings = FontSettings.shared
     @State private var scoreTabSettings = ScoreTabSettings.shared
     @State private var recommendZones = HomeRecommendZonesStore.shared
     @State private var pinnedZones = PinnedZonesStore.shared
@@ -51,6 +52,7 @@ struct SettingsView: View {
         ScrollView {
             VStack(spacing: 12) {
                 statusCard
+                fontSizeCard
                 edgeBackCard
                 pullRefreshCard
                 homeRecommendZonesCard
@@ -78,11 +80,93 @@ struct SettingsView: View {
     private var statusCard: some View {
         card {
             HStack {
-                Text("当前状态").font(.system(size: 14)).foregroundStyle(Theme.textSecondary)
+                Text("当前状态").font(Theme.font(14)).foregroundStyle(Theme.textSecondary)
                 Spacer()
                 Text(session.isLoggedIn ? "已登录" : "未登录")
-                    .font(.system(size: 14, weight: .semibold))
+                    .font(Theme.font(14, weight: .semibold))
                     .foregroundStyle(session.isLoggedIn ? Theme.red : Theme.textTertiary)
+            }
+        }
+    }
+
+    private var fontSizeCard: some View {
+        card {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(spacing: 8) {
+                    Text("字体大小")
+                        .font(Theme.font(16, weight: .bold))
+                        .foregroundStyle(Theme.textPrimary)
+                    Text("\(fontSettings.labelText) · \(fontSettings.percentText)")
+                        .font(Theme.font(12, weight: .medium).monospacedDigit())
+                        .foregroundStyle(fontSettings.isDefault ? Theme.textSecondary : Theme.red)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 2)
+                        .background(fontSettings.isDefault ? Theme.appBg : Theme.red.opacity(0.1), in: Capsule())
+                    Spacer()
+                    if !fontSettings.isDefault {
+                        Button("恢复默认") {
+                            fontSettings.reset()
+                        }
+                        .font(Theme.font(12, weight: .medium))
+                        .foregroundStyle(Theme.red)
+                    }
+                }
+
+                // 实时效果预览框
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("三后卫实验：文班亚马需要一个帮手，而马刺给了他三个")
+                        .font(Theme.font(16, weight: .medium))
+                        .foregroundStyle(Theme.textPrimary)
+                        .lineSpacing(Theme.scaled(3))
+                    Text("这里是帖子正文与亮评阅读预览，拖动下方滑块可实时调整全应用字号。")
+                        .font(Theme.font(14))
+                        .foregroundStyle(Theme.textSecondary)
+                        .lineSpacing(Theme.scaled(2))
+                    Text("82 回复 · 25 亮回复")
+                        .font(Theme.font(12))
+                        .foregroundStyle(Theme.textTertiary)
+                }
+                .padding(12)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Theme.appBg, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+
+                HStack(spacing: 10) {
+                    Text("A")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(Theme.textSecondary)
+                    Slider(
+                        value: $fontSettings.scale,
+                        in: FontSettings.range,
+                        step: FontSettings.step
+                    )
+                    .tint(Theme.red)
+                    .accessibilityLabel("字体大小比例")
+                    .accessibilityValue(fontSettings.percentText)
+                    Text("A")
+                        .font(.system(size: 21, weight: .bold))
+                        .foregroundStyle(Theme.textPrimary)
+                }
+
+                HStack(spacing: 8) {
+                    ForEach(FontSettings.presets) { preset in
+                        let selected = abs(fontSettings.scale - preset.scale) < 0.01
+                        Button {
+                            fontSettings.scale = preset.scale
+                        } label: {
+                            Text(preset.title)
+                                .font(Theme.font(12, weight: selected ? .bold : .medium))
+                                .foregroundStyle(selected ? .white : Theme.textSecondary)
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 7)
+                                .background(selected ? Theme.red : Theme.appBg, in: Capsule())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+
+                Text("调节范围 80% – 140%，实时应用于首页资讯、帖子列表、正文、评论、赛程与专区页面，默认 100%。")
+                    .font(Theme.font(12))
+                    .foregroundStyle(Theme.textTertiary)
             }
         }
     }
@@ -101,7 +185,7 @@ struct SettingsView: View {
             VStack(alignment: .leading, spacing: 12) {
                 Toggle(isOn: $edgeBackEnabled) {
                     Text("侧滑返回")
-                        .font(.system(size: 16, weight: .bold))
+                        .font(Theme.font(16, weight: .bold))
                         .foregroundStyle(Theme.textPrimary)
                 }
                 .tint(Theme.red)
@@ -120,7 +204,7 @@ struct SettingsView: View {
                                              : edgeBackSides != EdgeBackSides.left.rawValue {
                                 EdgeWidthSlider(screen: screen, side: side, value: edgeWidth(screen, side),
                                                 range: EdgeBackPreferences.widths)
-                                    .font(.system(size: 14))
+                                    .font(Theme.font(14))
                                     .foregroundStyle(Theme.textPrimary)
                                     .tint(Theme.red)
                             }
@@ -135,7 +219,7 @@ struct SettingsView: View {
                                 .foregroundStyle(.secondary)
                                 .monospacedDigit()
                         }
-                        .font(.system(size: 14))
+                        .font(Theme.font(14))
                         .foregroundStyle(Theme.textPrimary)
                         Slider(value: $edgeBackTrigger, in: EdgeBackPreferences.triggers, step: 1)
                             .tint(Theme.red)
@@ -145,7 +229,7 @@ struct SettingsView: View {
 
                     HStack {
                         Toggle("到位时震动", isOn: $edgeBackHaptics)
-                            .font(.system(size: 14))
+                            .font(Theme.font(14))
                             .foregroundStyle(Theme.textPrimary)
                             .tint(Theme.red)
                     }
@@ -158,12 +242,12 @@ struct SettingsView: View {
                         innerRightWidth = EdgeBackPreferences.defaultWidth(.inner, .right)
                         edgeBackTrigger = EdgeBackPreferences.defaultTrigger
                     }
-                    .font(.system(size: 13, weight: .medium))
+                    .font(Theme.font(13, weight: .medium))
                     .foregroundStyle(Theme.red)
                 }
 
                 Text("像安卓的返回手势：从屏幕左边缘或右边缘向内滑，依次收起键盘、关闭图片和弹出页、收起侧栏、返回上一页；在发现、评分、搜索、我的页面回到首页；在首页最上级回到顶部并刷新，之后 3 秒内再滑一次退出。内屏横屏点开帖子分栏后，左侧侧滑直接关闭右侧阅读区，右侧侧滑返回上一篇打开的帖子（没有上一篇时关闭阅读区）。\n\n侧滑区域宽度按左右、内外屏分开设置（内屏指 iPhone Duo 展开后的大屏，iPad 也用这一组）；内屏左侧默认宽 40%，留出保护壳边框。拖动滑杆时屏幕边缘会显示一层半透明区域，就是当前的感应宽度。触发距离是手指向内滑多远松手才返回（窄窗格按比例缩短），默认 75 pt。")
-                    .font(.system(size: 12))
+                    .font(Theme.font(12))
                     .foregroundStyle(Theme.textTertiary)
             }
         }
@@ -174,7 +258,7 @@ struct SettingsView: View {
             VStack(alignment: .leading, spacing: 12) {
                 HStack {
                     Text("下拉刷新")
-                        .font(.system(size: 16, weight: .bold))
+                        .font(Theme.font(16, weight: .bold))
                         .foregroundStyle(Theme.textPrimary)
                     Spacer()
                     if Int(pullRefreshTrigger.rounded()) != Int(PullRefreshPreferences.defaultTrigger) || !pullRefreshHaptics {
@@ -183,7 +267,7 @@ struct SettingsView: View {
                             pullRefreshTrigger = PullRefreshPreferences.defaultTrigger
                             pullRefreshHaptics = true
                         }
-                        .font(.system(size: 12, weight: .medium))
+                        .font(Theme.font(12, weight: .medium))
                         .foregroundStyle(Theme.red)
                     }
                 }
@@ -196,7 +280,7 @@ struct SettingsView: View {
                             .foregroundStyle(.secondary)
                             .monospacedDigit()
                     }
-                    .font(.system(size: 14))
+                    .font(Theme.font(14))
                     .foregroundStyle(Theme.textPrimary)
                     Slider(value: $pullRefreshTrigger, in: PullRefreshPreferences.triggers, step: 5)
                         .tint(Theme.red)
@@ -205,12 +289,12 @@ struct SettingsView: View {
                 }
 
                 Toggle("到位时震动", isOn: $pullRefreshHaptics)
-                    .font(.system(size: 14))
+                    .font(Theme.font(14))
                     .foregroundStyle(Theme.textPrimary)
                     .tint(Theme.red)
 
                 Text("在专区、首页、赛程等列表顶部下拉超过该距离后松手触发刷新，数值越大越不容易误触，默认 70 pt。")
-                    .font(.system(size: 12))
+                    .font(Theme.font(12))
                     .foregroundStyle(Theme.textTertiary)
             }
         }
@@ -221,10 +305,10 @@ struct SettingsView: View {
             VStack(alignment: .leading, spacing: 10) {
                 HStack(spacing: 8) {
                     Text("首页推荐专区")
-                        .font(.system(size: 16, weight: .bold))
+                        .font(Theme.font(16, weight: .bold))
                         .foregroundStyle(Theme.textPrimary)
                     Text(recommendZones.isCustom ? "已选 \(recommendZones.zones.count) 个" : "全站默认")
-                        .font(.system(size: 12, weight: .medium))
+                        .font(Theme.font(12, weight: .medium))
                         .foregroundStyle(recommendZones.isCustom ? Theme.red : Theme.textSecondary)
                         .padding(.horizontal, 8).padding(.vertical, 2)
                         .background(recommendZones.isCustom ? Theme.red.opacity(0.1) : Theme.appBg, in: Capsule())
@@ -233,13 +317,13 @@ struct SettingsView: View {
                         Button("恢复全站") {
                             recommendZones.resetToAll()
                         }
-                        .font(.system(size: 12, weight: .medium))
+                        .font(Theme.font(12, weight: .medium))
                         .foregroundStyle(Theme.red)
                     }
                 }
 
                 Text("自定义首页「推荐」展示哪些专区的帖子；留空时使用全站官方推荐流。")
-                    .font(.system(size: 12))
+                    .font(Theme.font(12))
                     .foregroundStyle(Theme.textTertiary)
 
                 if !recommendZones.zones.isEmpty {
@@ -249,7 +333,7 @@ struct SettingsView: View {
                                 HStack(spacing: 5) {
                                     ZoneLogoView(url: zone.topicLogo, size: 18, cornerRadius: 4)
                                     Text(zone.topicName)
-                                        .font(.system(size: 12, weight: .medium))
+                                        .font(Theme.font(12, weight: .medium))
                                         .foregroundStyle(Theme.textPrimary)
                                 }
                                 .padding(.horizontal, 9)
@@ -267,7 +351,7 @@ struct SettingsView: View {
                         Image(systemName: "line.3.horizontal.decrease.circle")
                         Text(recommendZones.isCustom ? "调整推荐专区" : "选择首页推荐专区")
                     }
-                    .font(.system(size: 14, weight: .semibold))
+                    .font(Theme.font(14, weight: .semibold))
                     .foregroundStyle(.white)
                     .padding(.horizontal, 16)
                     .padding(.vertical, 9)
@@ -283,10 +367,10 @@ struct SettingsView: View {
             VStack(alignment: .leading, spacing: 10) {
                 HStack(spacing: 8) {
                     Text("专区侧栏固定")
-                        .font(.system(size: 16, weight: .bold))
+                        .font(Theme.font(16, weight: .bold))
                         .foregroundStyle(Theme.textPrimary)
                     Text(pinnedZones.zones.isEmpty ? "仅全部专区" : "已固定 \(pinnedZones.zones.count) 个")
-                        .font(.system(size: 12, weight: .medium))
+                        .font(Theme.font(12, weight: .medium))
                         .foregroundStyle(pinnedZones.zones.isEmpty ? Theme.textSecondary : Theme.red)
                         .padding(.horizontal, 8).padding(.vertical, 2)
                         .background(pinnedZones.zones.isEmpty ? Theme.appBg : Theme.red.opacity(0.1), in: Capsule())
@@ -295,13 +379,13 @@ struct SettingsView: View {
                         Button("清空") {
                             pinnedZones.clearAll()
                         }
-                        .font(.system(size: 12, weight: .medium))
+                        .font(Theme.font(12, weight: .medium))
                         .foregroundStyle(Theme.red)
                     }
                 }
 
-                Text("发现在内屏侧边栏默认仅显示「全部专区」，可自行固定能直接看到帖子的具体专区并调整顺序。")
-                    .font(.system(size: 12))
+                Text("发现在内屏侧边栏默认仅显示「全部专区」，可自行固定能直接看到帖子的具体专区并调整顺序；已固定的专区在侧栏仅显示 Logo。")
+                    .font(Theme.font(12))
                     .foregroundStyle(Theme.textTertiary)
 
                 if !pinnedZones.zones.isEmpty {
@@ -311,7 +395,7 @@ struct SettingsView: View {
                                 HStack(spacing: 5) {
                                     ZoneLogoView(url: zone.topicLogo, size: 18, cornerRadius: 4)
                                     Text(zone.topicName)
-                                        .font(.system(size: 12, weight: .medium))
+                                        .font(Theme.font(12, weight: .medium))
                                         .foregroundStyle(Theme.textPrimary)
                                 }
                                 .padding(.horizontal, 9)
@@ -329,7 +413,7 @@ struct SettingsView: View {
                         Image(systemName: "pin")
                         Text("管理侧栏固定专区")
                     }
-                    .font(.system(size: 14, weight: .semibold))
+                    .font(Theme.font(14, weight: .semibold))
                     .foregroundStyle(Theme.red)
                     .padding(.horizontal, 16)
                     .padding(.vertical, 8)
@@ -346,10 +430,10 @@ struct SettingsView: View {
             VStack(alignment: .leading, spacing: 10) {
                 HStack(alignment: .center, spacing: 8) {
                     Text("评分侧栏分区")
-                        .font(.system(size: 16, weight: .bold))
+                        .font(Theme.font(16, weight: .bold))
                         .foregroundStyle(Theme.textPrimary)
                     Text("\(scoreTabSettings.visibleTags.count)/\(tags.count)")
-                        .font(.system(size: 12, weight: .medium).monospacedDigit())
+                        .font(Theme.font(12, weight: .medium).monospacedDigit())
                         .foregroundStyle(Theme.textSecondary)
                         .padding(.horizontal, 7).padding(.vertical, 2)
                         .background(Theme.appBg)
@@ -361,12 +445,12 @@ struct SettingsView: View {
                                 scoreTabSettings.resetToDefault()
                             }
                         }
-                        .font(.system(size: 12, weight: .medium))
+                        .font(Theme.font(12, weight: .medium))
                         .foregroundStyle(Theme.red)
                     }
                 }
                 Text("勾选要在评分侧栏与顶部分区栏显示的赛事，可调整顺序（至少保留 1 项）")
-                    .font(.system(size: 12))
+                    .font(Theme.font(12))
                     .foregroundStyle(Theme.textTertiary)
 
                 VStack(spacing: 0) {
@@ -380,10 +464,10 @@ struct SettingsView: View {
                             ScoreTagBadge(tag: tag, enabled: enabled)
                             VStack(alignment: .leading, spacing: 1) {
                                 Text(tag.label)
-                                    .font(.system(size: 14, weight: .medium))
+                                    .font(Theme.font(14, weight: .medium))
                                     .foregroundStyle(enabled ? Theme.textPrimary : Theme.textTertiary)
                                 Text(tag.sportCategory)
-                                    .font(.system(size: 11))
+                                    .font(Theme.font(11))
                                     .foregroundStyle(Theme.textTertiary)
                             }
                             Spacer(minLength: 4)
@@ -442,19 +526,19 @@ struct SettingsView: View {
     private var cookieCard: some View {
         card {
             VStack(alignment: .leading, spacing: 8) {
-                Text("手动 Cookie").font(.system(size: 16, weight: .bold)).foregroundStyle(Theme.textPrimary)
+                Text("手动 Cookie").font(Theme.font(16, weight: .bold)).foregroundStyle(Theme.textPrimary)
                 Text("从桌面浏览器开发者工具复制 Cookie 粘贴到此处")
-                    .font(.system(size: 12)).foregroundStyle(Theme.textTertiary)
+                    .font(Theme.font(12)).foregroundStyle(Theme.textTertiary)
                 TextEditor(text: $cookieText)
                     .frame(height: 90)
-                    .font(.system(size: 12))
+                    .font(Theme.font(12))
                     .padding(6)
                     .background(Theme.appBg)
                     .clipShape(RoundedRectangle(cornerRadius: 8))
                     .overlay(alignment: .topLeading) {
                         if cookieText.isEmpty {
                             Text("粘贴 Cookie 字符串…")
-                                .font(.system(size: 12)).foregroundStyle(Theme.textTertiary)
+                                .font(Theme.font(12)).foregroundStyle(Theme.textTertiary)
                                 .padding(.horizontal, 11).padding(.vertical, 14)
                                 .allowsHitTesting(false)
                         }
@@ -467,7 +551,7 @@ struct SettingsView: View {
                         cookieSaved = true
                     } label: {
                         Text(cookieSaved ? "已保存 ✓" : "保存 Cookie")
-                            .font(.system(size: 14, weight: .bold)).foregroundStyle(.white)
+                            .font(Theme.font(14, weight: .bold)).foregroundStyle(.white)
                             .padding(.horizontal, 18).padding(.vertical, 9)
                             .background(Theme.red).clipShape(Capsule())
                     }
@@ -477,14 +561,14 @@ struct SettingsView: View {
                         cookieText = ""
                     } label: {
                         Text("清除登录")
-                            .font(.system(size: 14)).foregroundStyle(Theme.textSecondary)
+                            .font(Theme.font(14)).foregroundStyle(Theme.textSecondary)
                             .padding(.horizontal, 18).padding(.vertical, 9)
                             .overlay(Capsule().stroke(Theme.textTertiary, lineWidth: 1))
                     }
                     Spacer()
                 }
                 Text("手动 Cookie 优先级高于 WebView 登录。清除登录将移除已保存的 Cookie。")
-                    .font(.system(size: 11)).foregroundStyle(Theme.textTertiary)
+                    .font(Theme.font(11)).foregroundStyle(Theme.textTertiary)
             }
         }
     }
@@ -492,11 +576,11 @@ struct SettingsView: View {
     private var signatureCard: some View {
         card {
             VStack(alignment: .leading, spacing: 8) {
-                Text("回复签名").font(.system(size: 16, weight: .bold)).foregroundStyle(Theme.textPrimary)
+                Text("回复签名").font(Theme.font(16, weight: .bold)).foregroundStyle(Theme.textPrimary)
                 Text("保存后，每条回复末尾会自动追加签名内容")
-                    .font(.system(size: 12)).foregroundStyle(Theme.textTertiary)
+                    .font(Theme.font(12)).foregroundStyle(Theme.textTertiary)
                 TextField("输入签名内容，留空则不追加…", text: $signature, axis: .vertical)
-                    .font(.system(size: 13))
+                    .font(Theme.font(13))
                     .lineLimit(2...4)
                     .padding(8)
                     .background(Theme.appBg)
@@ -506,7 +590,7 @@ struct SettingsView: View {
                     signatureSaved = true
                 } label: {
                     Text(signatureSaved ? "已保存 ✓" : "保存签名")
-                        .font(.system(size: 14, weight: .bold)).foregroundStyle(.white)
+                        .font(Theme.font(14, weight: .bold)).foregroundStyle(.white)
                         .padding(.horizontal, 18).padding(.vertical, 9)
                         .background(Theme.red).clipShape(Capsule())
                 }
@@ -517,9 +601,9 @@ struct SettingsView: View {
     private var supportCard: some View {
         card {
             VStack(alignment: .leading, spacing: 10) {
-                Text("支持开发者").font(.system(size: 16, weight: .bold)).foregroundStyle(Theme.textPrimary)
+                Text("支持开发者").font(Theme.font(16, weight: .bold)).foregroundStyle(Theme.textPrimary)
                 Text("如果这个 App 对你有帮助，可以请开发者喝杯咖啡 ☕️")
-                    .font(.system(size: 12)).foregroundStyle(Theme.textTertiary)
+                    .font(Theme.font(12)).foregroundStyle(Theme.textTertiary)
                 Image("Payme")
                     .resizable()
                     .scaledToFit()
@@ -527,7 +611,7 @@ struct SettingsView: View {
                     .frame(maxWidth: .infinity)
                     .clipShape(RoundedRectangle(cornerRadius: 12))
                 Text("长按或截图保存收款码")
-                    .font(.system(size: 11)).foregroundStyle(Theme.textTertiary)
+                    .font(Theme.font(11)).foregroundStyle(Theme.textTertiary)
                     .frame(maxWidth: .infinity)
             }
         }
@@ -536,36 +620,36 @@ struct SettingsView: View {
     private var aboutCard: some View {
         card {
             VStack(alignment: .leading, spacing: 12) {
-                Text("关于").font(.system(size: 16, weight: .bold)).foregroundStyle(Theme.textPrimary)
+                Text("关于").font(Theme.font(16, weight: .bold)).foregroundStyle(Theme.textPrimary)
                 HStack(spacing: 8) {
-                    Text("版本").font(.system(size: 14)).foregroundStyle(Theme.textSecondary)
+                    Text("版本").font(Theme.font(14)).foregroundStyle(Theme.textSecondary)
                     Spacer()
-                    Text(appVersion).font(.system(size: 14)).foregroundStyle(Theme.textPrimary)
+                    Text(appVersion).font(Theme.font(14)).foregroundStyle(Theme.textPrimary)
                     if checkingUpdate {
                         ProgressView().controlSize(.small)
                     } else {
                         Button("检查更新") { Task { await checkUpdate() } }
-                            .font(.system(size: 13, weight: .medium))
+                            .font(Theme.font(13, weight: .medium))
                             .foregroundStyle(Theme.red)
                     }
                 }
                 if let msg = updateMessage {
                     HStack {
-                        Text(msg).font(.system(size: 12))
+                        Text(msg).font(Theme.font(12))
                             .foregroundStyle(hasUpdate ? Theme.red : Theme.textSecondary)
                         Spacer()
                         if hasUpdate, let url = URL(string: releaseUrl) {
                             Link("去下载", destination: url)
-                                .font(.system(size: 13, weight: .medium))
+                                .font(Theme.font(13, weight: .medium))
                                 .foregroundStyle(Theme.red)
                         }
                     }
                 }
                 HStack {
-                    Text("开源地址").font(.system(size: 14)).foregroundStyle(Theme.textSecondary)
+                    Text("开源地址").font(Theme.font(14)).foregroundStyle(Theme.textSecondary)
                     Spacer()
                     Link("github.com/bidabrain/hupuX", destination: URL(string: "https://github.com/bidabrain/hupuX")!)
-                        .font(.system(size: 13, weight: .medium))
+                        .font(Theme.font(13, weight: .medium))
                         .foregroundStyle(Theme.red)
                 }
             }

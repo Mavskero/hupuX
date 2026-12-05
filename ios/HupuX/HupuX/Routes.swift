@@ -11,6 +11,8 @@ import Shared
 struct PostRoute: Hashable { let tid: String }
 struct ZoneRoute: Hashable { let topicId: Int32; let name: String }
 struct TopicRoute: Hashable { let tagId: Int64; let name: String }
+struct HomeScheduleRoute: Hashable { let tag: MatchTag; let title: String }
+struct LeagueStatsRoute: Hashable { let league: String; let title: String }
 struct SettingsRoute: Hashable {}
 
 struct SubRepliesRoute: Hashable {
@@ -50,15 +52,17 @@ enum AppRoute: Hashable {
     case post(PostRoute)
     case zone(ZoneRoute)
     case topic(TopicRoute)
+    case homeSchedule(HomeScheduleRoute)
+    case leagueStats(LeagueStatsRoute)
     case settings(SettingsRoute)
     case subReplies(SubRepliesRoute)
     case profile(ProfileRoute)
     case score(ScoreRoute)
 
-    /// 列表型容器路由（如专区、话题）：在 Duo 内屏模式下先占满主栏不分屏，点开内部帖子/比赛时再展开右侧阅读区。
+    /// 列表型容器路由（如专区、话题、联赛赛程、数据榜）：在 Duo 内屏模式下先占满主栏不分屏，点开内部帖子/比赛时再展开右侧阅读区。
     var isPrimaryContainer: Bool {
         switch self {
-        case .zone, .topic:
+        case .zone, .topic, .homeSchedule, .leagueStats:
             return true
         case .post, .settings, .subReplies, .profile, .score:
             return false
@@ -70,7 +74,7 @@ enum AppRoute: Hashable {
         switch self {
         case .post, .score(.match), .profile, .settings:
             return true
-        case .zone, .topic, .subReplies, .score(.board), .score(.item):
+        case .zone, .topic, .homeSchedule, .leagueStats, .subReplies, .score(.board), .score(.item):
             return false
         }
     }
@@ -84,6 +88,8 @@ extension AppRoute: AppRoutable { var appRoute: AppRoute { self } }
 extension PostRoute: AppRoutable { var appRoute: AppRoute { .post(self) } }
 extension ZoneRoute: AppRoutable { var appRoute: AppRoute { .zone(self) } }
 extension TopicRoute: AppRoutable { var appRoute: AppRoute { .topic(self) } }
+extension HomeScheduleRoute: AppRoutable { var appRoute: AppRoute { .homeSchedule(self) } }
+extension LeagueStatsRoute: AppRoutable { var appRoute: AppRoute { .leagueStats(self) } }
 extension SettingsRoute: AppRoutable { var appRoute: AppRoute { .settings(self) } }
 extension SubRepliesRoute: AppRoutable { var appRoute: AppRoute { .subReplies(self) } }
 extension ProfileRoute: AppRoutable { var appRoute: AppRoute { .profile(self) } }
@@ -103,6 +109,12 @@ struct AppRouteView: View {
         case .topic(let r):
             TopicDetailView(tagId: r.tagId, name: r.name)
                 .id(r.tagId)
+        case .homeSchedule(let r):
+            HomeLeagueScheduleView(tag: r.tag, title: r.title)
+                .id(r.tag.businessId)
+        case .leagueStats(let r):
+            LeagueStatsView(league: r.league, title: r.title)
+                .id(r.league)
         case .settings:
             SettingsView()
         case .subReplies(let r):
@@ -135,6 +147,8 @@ extension View {
             .navigationDestination(for: PostRoute.self) { PostDetailView(tid: $0.tid).id($0.tid) }
             .navigationDestination(for: ZoneRoute.self) { ZoneDetailView(topicId: $0.topicId, name: $0.name).id($0.topicId) }
             .navigationDestination(for: TopicRoute.self) { TopicDetailView(tagId: $0.tagId, name: $0.name).id($0.tagId) }
+            .navigationDestination(for: HomeScheduleRoute.self) { HomeLeagueScheduleView(tag: $0.tag, title: $0.title).id($0.tag.businessId) }
+            .navigationDestination(for: LeagueStatsRoute.self) { LeagueStatsView(league: $0.league, title: $0.title).id($0.league) }
             .navigationDestination(for: SettingsRoute.self) { _ in SettingsView() }
             .navigationDestination(for: SubRepliesRoute.self) { SubRepliesView(route: $0) }
             .navigationDestination(for: ProfileRoute.self) { AppRouteView(route: .profile($0)) }
@@ -171,7 +185,7 @@ struct RedTitleBar<Trailing: View>: View {
     var body: some View {
         HStack {
             Text(title)
-                .font(.system(size: 20, weight: .heavy))
+                .font(Theme.font(20, weight: .heavy))
                 .foregroundStyle(.white)
             Spacer()
             trailing()

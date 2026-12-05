@@ -74,7 +74,8 @@ struct AdaptiveTab<ListContent: View, SidebarContent: View>: View {
                 }
 
                 if layout == .split {
-                    // 主栏（列表或已进入的专区）：未点开帖子时占满全宽；点开帖子后平滑收缩至左侧栏，不重建视图不丢滚动位置。
+                    // 主栏（列表或已进入的专区）：未点开帖子时占满全宽；点开帖子后直接就位到左侧栏宽度，
+                    // 禁用主栏宽度插值动画，避免左侧文字随分栏边界移动反复换行与缩放抖动。
                     NavigationStack(path: router.primaryPath(for: tab)) {
                         list(layout)
                             .toolbarVisibility(.hidden, for: .navigationBar)
@@ -82,16 +83,18 @@ struct AdaptiveTab<ListContent: View, SidebarContent: View>: View {
                     }
                     .frame(width: detailOpen ? listWidth : nil)
                     .frame(maxWidth: detailOpen ? listWidth : .infinity)
+                    .transaction { $0.animation = nil }
 
                     if let detailRoot = router.detailRoot(for: tab) {
                         Divider()
-                        NavigationStack(path: router.detailSubPath(for: tab)) {
-                            AppRouteView(route: detailRoot)
-                                .id(detailRoot)
-                                .hupuDestinations()
+                        SplitDetailReveal(reduceMotion: reduceMotion) {
+                            NavigationStack(path: router.detailSubPath(for: tab)) {
+                                AppRouteView(route: detailRoot)
+                                    .id(detailRoot)
+                                    .hupuDestinations()
+                            }
                         }
                         .frame(maxWidth: .infinity)
-                        .transition(.move(edge: .trailing).combined(with: .opacity))
                     }
                 } else {
                     NavigationStack(path: router.combinedPath(for: tab)) {
@@ -108,7 +111,6 @@ struct AdaptiveTab<ListContent: View, SidebarContent: View>: View {
                     }
                 }
             }
-            .animation(reduceMotion ? nil : .easeInOut(duration: 0.24), value: detailOpen)
             .overlay(alignment: .leading) {
                 if layout == .portrait && router.sidebarExpanded {
                     ZStack(alignment: .leading) {
@@ -155,6 +157,28 @@ struct AdaptiveTab<ListContent: View, SidebarContent: View>: View {
         withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.22)) {
             router.sidebarExpanded.toggle()
         }
+    }
+}
+
+/// 右侧阅读栏独立柔和入场容器：只做右侧自身的透明度与轻微位移动画，不牵动左侧列表宽度的逐帧重排。
+private struct SplitDetailReveal<Content: View>: View {
+    let reduceMotion: Bool
+    @ViewBuilder var content: () -> Content
+    @State private var appeared = false
+
+    var body: some View {
+        content()
+            .opacity(appeared || reduceMotion ? 1 : 0)
+            .offset(x: (appeared || reduceMotion) ? 0 : 12)
+            .onAppear {
+                if reduceMotion {
+                    appeared = true
+                } else {
+                    withAnimation(.easeOut(duration: 0.18)) {
+                        appeared = true
+                    }
+                }
+            }
     }
 }
 
@@ -234,6 +258,8 @@ struct SidebarRow<Icon: View>: View {
     var selected: Bool? = nil
     /// 竖屏模式下点击时是否重置当前 Tab 导航栈；导航到具体专区的固定项应设为 false，只收起抽屉。
     var resetsStack: Bool = true
+    /// 仅展示图标/Logo，隐藏文字标题（用于发现侧栏已固定专区）。
+    var iconOnly: Bool = false
     var count: Int? = nil
     var color: Color? = nil
     var action: () -> Void
@@ -244,6 +270,7 @@ struct SidebarRow<Icon: View>: View {
         expanded: Bool,
         selected: Bool? = nil,
         resetsStack: Bool = true,
+        iconOnly: Bool = false,
         count: Int? = nil,
         color: Color? = nil,
         action: @escaping () -> Void,
@@ -253,6 +280,7 @@ struct SidebarRow<Icon: View>: View {
         self.expanded = expanded
         self.selected = selected
         self.resetsStack = resetsStack
+        self.iconOnly = iconOnly
         self.count = count
         self.color = color
         self.action = action
@@ -272,7 +300,20 @@ struct SidebarRow<Icon: View>: View {
                 closeSidebarDrawer?()
             }
         } label: {
-            if expanded {
+            if iconOnly {
+                HStack(spacing: 0) {
+                    if expanded {
+                        iconView
+                            .padding(.leading, 10)
+                        Spacer(minLength: 0)
+                    } else {
+                        iconView
+                    }
+                }
+                .frame(maxWidth: .infinity, minHeight: 48)
+                .background(selection)
+                .contentShape(.rect)
+            } else if expanded {
                 HStack(spacing: 10) {
                     rowIcon
                     Text(title).font(.subheadline).lineLimit(1)
@@ -289,7 +330,10 @@ struct SidebarRow<Icon: View>: View {
             } else {
                 VStack(spacing: 3) {
                     rowIcon
-                    Text(title).font(.caption2).lineLimit(1)
+                    Text(title)
+                        .font(.system(size: 10.5))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
                 }
                 .padding(.horizontal, 2)
                 .frame(maxWidth: .infinity, minHeight: 48)

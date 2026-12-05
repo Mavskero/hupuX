@@ -59,11 +59,12 @@ struct ZoneListView: View {
                         title: zone.topicName,
                         expanded: expanded,
                         selected: currentZoneId == zone.topicId,
-                        resetsStack: false
+                        resetsStack: false,
+                        iconOnly: true
                     ) {
                         router.show(ZoneRoute(topicId: zone.topicId, name: zone.topicName), on: .discover)
                     } iconView: {
-                        SidebarZoneLogo(url: zone.topicLogo, fallbackName: zone.topicName, size: 24)
+                        SidebarZoneLogo(url: zone.topicLogo, fallbackName: zone.topicName, size: 34)
                     }
                 }
             }
@@ -87,20 +88,25 @@ struct ZoneListView: View {
     }
 
     private var categoryFilterBar: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
-                categoryChip(title: "全部", id: nil)
-                ForEach(catalog.categories, id: \.categoryId) { cat in
-                    categoryChip(
-                        title: cat.categoryId == 0 ? "热门" : cat.name,
-                        id: cat.categoryId
-                    )
+        VStack(spacing: 0) {
+            Color.clear.frame(height: 1)
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    categoryChip(title: "全部", id: nil)
+                    ForEach(catalog.categories, id: \.categoryId) { cat in
+                        categoryChip(
+                            title: cat.categoryId == 0 ? "热门" : cat.name,
+                            id: cat.categoryId
+                        )
+                    }
                 }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 9)
             }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 9)
+            .contentMargins(.vertical, 0, for: .scrollContent)
+            .frame(height: 48)
+            .clipped()
         }
-        .frame(height: 48)
         .background(Theme.cardBg)
         .overlay(alignment: .bottom) { Divider().opacity(0.4) }
     }
@@ -113,7 +119,7 @@ struct ZoneListView: View {
             }
         } label: {
             Text(title)
-                .font(.system(size: 13, weight: sel ? .bold : .regular))
+                .font(Theme.font(13, weight: sel ? .bold : .regular))
                 .foregroundStyle(sel ? .white : Theme.textSecondary)
                 .padding(.horizontal, 12)
                 .padding(.vertical, 6)
@@ -162,7 +168,7 @@ struct ZoneListView: View {
     private func sectionCard<Content: View>(title: String, @ViewBuilder content: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             Text(title)
-                .font(.system(size: 13, weight: .bold))
+                .font(Theme.font(13, weight: .bold))
                 .foregroundStyle(Theme.textSecondary)
                 .padding(.horizontal, 14)
                 .padding(.top, 14)
@@ -180,7 +186,7 @@ struct ZoneListView: View {
             VStack(spacing: 5) {
                 ZoneLogoView(url: zone.topicLogo, size: 48)
                 Text(zone.topicName)
-                    .font(.system(size: 11))
+                    .font(Theme.font(11))
                     .foregroundStyle(Theme.textPrimary)
                     .lineLimit(1)
             }
@@ -196,12 +202,12 @@ struct ZoneListView: View {
                 ZoneLogoView(url: zone.topicLogo, size: 44)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(zone.topicName)
-                        .font(.system(size: 15, weight: .medium))
+                        .font(Theme.font(15, weight: .medium))
                         .foregroundStyle(Theme.textPrimary)
                         .lineLimit(1)
                     if !zone.count.isEmpty {
                         Text("\(zone.count) 成员")
-                            .font(.system(size: 12))
+                            .font(Theme.font(12))
                             .foregroundStyle(Theme.textTertiary)
                     }
                 }

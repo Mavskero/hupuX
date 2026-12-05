@@ -10,6 +10,7 @@ import WebKit
 
 struct HTMLBodyView: UIViewRepresentable {
     let html: String
+    var fontScale: Double = 1.0
     @Binding var height: CGFloat
     var onImageTap: ((String) -> Void)? = nil
 
@@ -35,17 +36,23 @@ struct HTMLBodyView: UIViewRepresentable {
         context.coordinator.parent = self
         if context.coordinator.loadedHTML != html {
             context.coordinator.loadedHTML = html
-            wv.loadHTMLString(Self.page(html), baseURL: URL(string: "https://m.hupu.com/"))
+            context.coordinator.appliedFontScale = fontScale
+            wv.loadHTMLString(Self.page(html, fontScale: fontScale), baseURL: URL(string: "https://m.hupu.com/"))
+        } else if abs(context.coordinator.appliedFontScale - fontScale) > 0.001 {
+            context.coordinator.appliedFontScale = fontScale
+            let px = Int((15.0 * fontScale).rounded())
+            wv.evaluateJavaScript("document.body.style.fontSize='\(px)px';", completionHandler: nil)
         }
     }
 
-    // 复用安卓 PostBodyWebView 的 CSS
-    static func page(_ html: String) -> String {
-        """
+    // 复用安卓 PostBodyWebView 的 CSS，并接入全局字体缩放比例
+    static func page(_ html: String, fontScale: Double = 1.0) -> String {
+        let px = Int((15.0 * fontScale).rounded())
+        return """
         <!DOCTYPE html><html><head>
         <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
         <style>
-        body{display:flow-root;background:transparent;color:#1A1C2E;font-size:15px;line-height:1.65;
+        body{display:flow-root;background:transparent;color:#1A1C2E;font-size:\(px)px;line-height:1.65;
              margin:0;padding:0;word-break:break-word}
         @media(prefers-color-scheme:dark){body{color:#EBEBF0}}
         p{margin:6px 0}a{color:#EA0E20}
@@ -81,6 +88,7 @@ struct HTMLBodyView: UIViewRepresentable {
     final class Coordinator: NSObject, WKScriptMessageHandler {
         var parent: HTMLBodyView
         var loadedHTML: String?
+        var appliedFontScale: Double = 1.0
 
         init(_ parent: HTMLBodyView) { self.parent = parent }
 

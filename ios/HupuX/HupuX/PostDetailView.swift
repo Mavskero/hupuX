@@ -141,7 +141,7 @@ struct PostDetailView: View {
                 Text("写回复…")
                 Spacer()
             }
-            .font(.system(size: 14))
+            .font(Theme.font(14))
             .foregroundStyle(Theme.textSecondary)
             .padding(.horizontal, 16).padding(.vertical, 12)
             .background(Theme.appBg)
@@ -158,39 +158,43 @@ struct PostDetailView: View {
         VStack(alignment: .leading, spacing: 0) {
             if !post.topicName.isEmpty {
                 Text(post.topicName)
-                    .font(.system(size: 11)).foregroundStyle(Theme.red)
+                    .font(Theme.font(11)).foregroundStyle(Theme.red)
                     .padding(.horizontal, 6).padding(.vertical, 2)
                     .background(Theme.red.opacity(0.08))
                     .clipShape(RoundedRectangle(cornerRadius: 4))
                     .padding(.bottom, 10)
             }
             Text(post.title)
-                .font(.system(size: 18, weight: .bold)).foregroundStyle(Theme.textPrimary)
-                .lineSpacing(6).fixedSize(horizontal: false, vertical: true)
+                .font(Theme.font(18, weight: .bold)).foregroundStyle(Theme.textPrimary)
+                .lineSpacing(Theme.scaled(5)).fixedSize(horizontal: false, vertical: true)
                 .padding(.bottom, 14)
 
             HStack(spacing: 10) {
                 avatar(post.authorAvatar, size: 40)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(post.author).font(.system(size: 14, weight: .semibold)).foregroundStyle(Theme.textPrimary)
+                    Text(post.author).font(Theme.font(14, weight: .semibold)).foregroundStyle(Theme.textPrimary)
                     HStack(spacing: 0) {
-                        Text(post.time).font(.system(size: 11)).foregroundStyle(Theme.textTertiary)
+                        Text(post.time).font(Theme.font(11)).foregroundStyle(Theme.textTertiary)
                         if !post.location.isEmpty {
-                            Text("  ·  \(post.location)").font(.system(size: 11)).foregroundStyle(Theme.textTertiary)
+                            Text("  ·  \(post.location)").font(Theme.font(11)).foregroundStyle(Theme.textTertiary)
                         }
                     }
                 }
                 Spacer()
                 VStack(alignment: .trailing, spacing: 0) {
-                    Text("\(post.views)").font(.system(size: 12)).foregroundStyle(Theme.textTertiary)
-                    Text("浏览").font(.system(size: 10)).foregroundStyle(Theme.textTertiary)
+                    Text("\(post.views)").font(Theme.font(12)).foregroundStyle(Theme.textTertiary)
+                    Text("浏览").font(Theme.font(10)).foregroundStyle(Theme.textTertiary)
                 }
             }
             .padding(.bottom, 14)
 
             Divider()
 
-            HTMLBodyView(html: post.content, height: $bodyHeight) { viewerImage = ViewerImage($0) }
+            HTMLBodyView(
+                html: post.content,
+                fontScale: FontSettings.shared.scale,
+                height: $bodyHeight
+            ) { viewerImage = ViewerImage($0) }
                 .frame(height: bodyHeight)
                 .padding(.top, 12)
         }
@@ -203,8 +207,8 @@ struct PostDetailView: View {
 
     private func commentsHeader(_ post: PostDetail) -> some View {
         HStack(spacing: 6) {
-            Text("全部评论").font(.system(size: 15, weight: .bold)).foregroundStyle(Theme.textPrimary)
-            Text("\(post.replies)").font(.system(size: 14)).foregroundStyle(Theme.textTertiary)
+            Text("全部评论").font(Theme.font(15, weight: .bold)).foregroundStyle(Theme.textPrimary)
+            Text("\(post.replies)").font(Theme.font(14)).foregroundStyle(Theme.textTertiary)
             Spacer()
             sortChip("正序", 0)
             sortChip("倒序", 1)
@@ -216,7 +220,7 @@ struct PostDetailView: View {
     private func sortChip(_ label: String, _ mode: Int) -> some View {
         let sel = sortMode == mode
         return Text(label)
-            .font(.system(size: 12, weight: sel ? .bold : .regular))
+            .font(Theme.font(12, weight: sel ? .bold : .regular))
             .foregroundStyle(sel ? .white : Theme.textSecondary)
             .padding(.horizontal, 10).padding(.vertical, 4)
             .background(sel ? Theme.red : Theme.appBg)
@@ -369,19 +373,19 @@ struct ReplySheet: View {
                     if let target {
                         HStack {
                             Text("回复 @\(target.username)")
-                                .font(.system(size: 12)).foregroundStyle(Theme.textSecondary)
+                                .font(Theme.font(12)).foregroundStyle(Theme.textSecondary)
                             Spacer()
                         }
                         .padding(.horizontal, 16).padding(.top, 10)
                     }
                     TextEditor(text: $text)
-                        .font(.system(size: 15))
+                        .font(Theme.font(15))
                         .frame(minHeight: 120, maxHeight: 200)
                         .padding(10)
                         .overlay(alignment: .topLeading) {
                             if text.isEmpty {
                                 Text("说点什么…").foregroundStyle(Theme.textTertiary)
-                                    .font(.system(size: 15)).padding(.horizontal, 15).padding(.vertical, 18)
+                                    .font(Theme.font(15)).padding(.horizontal, 15).padding(.vertical, 18)
                                     .allowsHitTesting(false)
                             }
                         }
@@ -447,10 +451,10 @@ struct CommentCardView: View {
             VStack(alignment: .leading, spacing: 5) {
                 HStack(spacing: 5) {
                     userLink {
-                        Text(comment.username).font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.textPrimary)
+                        Text(comment.username).font(Theme.font(13, weight: .semibold)).foregroundStyle(Theme.textPrimary)
                     }
                     if comment.isAuthor {
-                        Text("楼主").font(.system(size: 10)).foregroundStyle(.white)
+                        Text("楼主").font(Theme.font(10)).foregroundStyle(.white)
                             .padding(.horizontal, 4).padding(.vertical, 1)
                             .background(Theme.red).clipShape(RoundedRectangle(cornerRadius: 3))
                     }
@@ -460,8 +464,8 @@ struct CommentCardView: View {
 
                 if let quote = comment.quoteContent, !quote.isEmpty {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("@\(comment.quoteUsername ?? "")").font(.system(size: 12, weight: .medium)).foregroundStyle(Theme.red)
-                        Text(HTMLText.plain(quote)).font(.system(size: 13)).foregroundStyle(Theme.textSecondary)
+                        Text("@\(comment.quoteUsername ?? "")").font(Theme.font(12, weight: .medium)).foregroundStyle(Theme.red)
+                        Text(HTMLText.plain(quote)).font(Theme.font(13)).foregroundStyle(Theme.textSecondary)
                     }
                     .padding(.horizontal, 10).padding(.vertical, 7)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -470,7 +474,7 @@ struct CommentCardView: View {
 
                 let parsed = HTMLText.parse(comment.content)
                 if !parsed.text.isEmpty {
-                    Text(parsed.text).font(.system(size: 14)).foregroundStyle(Theme.textPrimary)
+                    Text(parsed.text).font(Theme.font(14)).foregroundStyle(Theme.textPrimary)
                         .fixedSize(horizontal: false, vertical: true)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
@@ -486,14 +490,14 @@ struct CommentCardView: View {
                 }
 
                 HStack(spacing: 0) {
-                    Text(comment.time).font(.system(size: 11)).foregroundStyle(Theme.textTertiary)
+                    Text(comment.time).font(Theme.font(11)).foregroundStyle(Theme.textTertiary)
                     if !comment.location.isEmpty {
-                        Text("  ·  \(comment.location)").font(.system(size: 11)).foregroundStyle(Theme.textTertiary)
+                        Text("  ·  \(comment.location)").font(Theme.font(11)).foregroundStyle(Theme.textTertiary)
                     }
                     Spacer()
                     if let onReply {
                         Button(action: onReply) {
-                            Text("回复").font(.system(size: 11, weight: .bold)).foregroundStyle(Theme.textSecondary)
+                            Text("回复").font(Theme.font(11, weight: .bold)).foregroundStyle(Theme.textSecondary)
                                 .padding(.horizontal, 10).padding(.vertical, 4)
                                 .background(Theme.appBg).clipShape(Capsule())
                         }
@@ -503,10 +507,10 @@ struct CommentCardView: View {
                         if let onSubReplies {
                             Button(action: onSubReplies) {
                                 Text("\(comment.replyCount) 回复 ›")
-                                    .font(.system(size: 11, weight: .medium)).foregroundStyle(Theme.red)
+                                    .font(Theme.font(11, weight: .medium)).foregroundStyle(Theme.red)
                             }
                         } else {
-                            Text("\(comment.replyCount) 回复").font(.system(size: 11)).foregroundStyle(Theme.textSecondary)
+                            Text("\(comment.replyCount) 回复").font(Theme.font(11)).foregroundStyle(Theme.textSecondary)
                         }
                     }
                 }
@@ -532,10 +536,10 @@ struct CommentCardView: View {
         let count = comment.lights + (isLiked ? 1 : 0)
         if let onLike {
             Button(action: onLike) {
-                Text("👍 \(count)").font(.system(size: 12)).foregroundStyle(isLiked ? Theme.red : Theme.textTertiary)
+                Text("👍 \(count)").font(Theme.font(12)).foregroundStyle(isLiked ? Theme.red : Theme.textTertiary)
             }
         } else {
-            Text("👍 \(count)").font(.system(size: 12)).foregroundStyle(Theme.textTertiary)
+            Text("👍 \(count)").font(Theme.font(12)).foregroundStyle(Theme.textTertiary)
         }
     }
 }
@@ -558,7 +562,7 @@ struct SubRepliesView: View {
                     .padding(.horizontal, 14).padding(.top, 10)
                 HStack {
                     Text("全部回复 \(parent.replyCount)")
-                        .font(.system(size: 13, weight: .bold)).foregroundStyle(Theme.textPrimary)
+                        .font(Theme.font(13, weight: .bold)).foregroundStyle(Theme.textPrimary)
                     Spacer()
                 }
                 .padding(.horizontal, 20)
@@ -566,7 +570,7 @@ struct SubRepliesView: View {
                 if loading {
                     ProgressView().padding()
                 } else if replies.isEmpty {
-                    Text("暂无回复").font(.system(size: 13)).foregroundStyle(Theme.textTertiary).padding()
+                    Text("暂无回复").font(Theme.font(13)).foregroundStyle(Theme.textTertiary).padding()
                 } else {
                     ForEach(replies, id: \.pid) { c in
                         CommentCardView(

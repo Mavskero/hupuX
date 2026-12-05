@@ -93,14 +93,14 @@ struct ProfileView: View {
                 .font(.system(size: 64))
                 .foregroundStyle(Theme.textTertiary)
             Text("登录后查看个人信息")
-                .font(.system(size: 16, weight: .medium))
+                .font(Theme.font(16, weight: .medium))
                 .foregroundStyle(Theme.textPrimary)
             Text("发帖、点赞、关注等功能需要登录")
-                .font(.system(size: 13))
+                .font(Theme.font(13))
                 .foregroundStyle(Theme.textTertiary)
             Button { showLogin = true } label: {
                 Text("登录虎扑")
-                    .font(.system(size: 15, weight: .bold))
+                    .font(Theme.font(15, weight: .bold))
                     .foregroundStyle(.white)
                     .padding(.horizontal, 40).padding(.vertical, 12)
                     .background(Theme.red)
@@ -145,7 +145,7 @@ struct ProfileView: View {
                 statsCard(p).id("stats")
                 if layout == .compact { entriesCard(p).id("entries") }
                 Button("退出登录") { logout() }
-                    .font(.system(size: 14))
+                    .font(Theme.font(14))
                     .foregroundStyle(Theme.textSecondary)
                     .padding(.top, 8)
                     .id("logout")
@@ -171,11 +171,11 @@ struct ProfileView: View {
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(spacing: 6) {
                         Text(p.nickname)
-                            .font(.system(size: 20, weight: .heavy))
+                            .font(Theme.font(20, weight: .heavy))
                             .foregroundStyle(.white)
                         if !p.levelDesc.isEmpty {
                             Text(p.levelDesc)
-                                .font(.system(size: 11))
+                                .font(Theme.font(11))
                                 .foregroundStyle(.white)
                                 .padding(.horizontal, 6).padding(.vertical, 2)
                                 .background(.white.opacity(0.25))
@@ -184,10 +184,10 @@ struct ProfileView: View {
                     }
                     HStack(spacing: 10) {
                         if !p.regTimeStr.isEmpty {
-                            Text(p.regTimeStr).font(.system(size: 12)).foregroundStyle(.white.opacity(0.8))
+                            Text(p.regTimeStr).font(Theme.font(12)).foregroundStyle(.white.opacity(0.8))
                         }
                         if !p.location.isEmpty {
-                            Text(p.location).font(.system(size: 12)).foregroundStyle(.white.opacity(0.8))
+                            Text(p.location).font(Theme.font(12)).foregroundStyle(.white.opacity(0.8))
                         }
                     }
                 }
@@ -221,8 +221,8 @@ struct ProfileView: View {
 
     private func stat(_ value: String, _ label: String) -> some View {
         VStack(spacing: 4) {
-            Text(value).font(.system(size: 16, weight: .bold)).foregroundStyle(Theme.textPrimary)
-            Text(label).font(.system(size: 11)).foregroundStyle(Theme.textTertiary)
+            Text(value).font(Theme.font(16, weight: .bold)).foregroundStyle(Theme.textPrimary)
+            Text(label).font(Theme.font(11)).foregroundStyle(Theme.textTertiary)
         }
         .frame(maxWidth: .infinity)
     }
@@ -252,7 +252,7 @@ struct ProfileView: View {
         TabRouteLink(value: route) {
             HStack(spacing: 12) {
                 Image(systemName: icon).font(.system(size: 17)).foregroundStyle(Theme.red).frame(width: 24)
-                Text(label).font(.system(size: 15)).foregroundStyle(Theme.textPrimary)
+                Text(label).font(Theme.font(15)).foregroundStyle(Theme.textPrimary)
                 Spacer()
                 Image(systemName: "chevron.right").font(.system(size: 13)).foregroundStyle(Theme.textTertiary)
             }

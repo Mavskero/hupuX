@@ -387,6 +387,18 @@ actor TeamZoneService {
         topicToTeam[topicId]
     }
 
+    nonisolated static let teamIdToTopic: [String: Int32] = {
+        var map: [String: Int32] = [:]
+        for (topicId, target) in topicToTeam {
+            map[target.teamId] = topicId
+        }
+        return map
+    }()
+
+    nonisolated static func topicId(forTeamId teamId: String) -> Int32? {
+        teamIdToTopic[teamId]
+    }
+
     private var cache: [Int32: (fetchedAt: Date, data: TeamEntryData)] = [:]
     private let cacheTTL: TimeInterval = 180
 

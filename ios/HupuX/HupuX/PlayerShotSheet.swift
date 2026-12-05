@@ -106,10 +106,10 @@ struct PlayerShotSheet: View {
                     } else {
                         VStack(spacing: 10) {
                             Text(errorText ?? "暂无该球员投篮分布数据")
-                                .font(.system(size: 14))
+                                .font(Theme.font(14))
                                 .foregroundStyle(Theme.textSecondary)
                             Button("重试") { Task { await load() } }
-                                .font(.system(size: 14, weight: .semibold))
+                                .font(Theme.font(14, weight: .semibold))
                                 .foregroundStyle(Theme.red)
                         }
                         .frame(maxWidth: .infinity, minHeight: 280)
@@ -158,7 +158,7 @@ struct PlayerShotSheet: View {
                 } label: {
                     HStack(spacing: 4) {
                         Text(displayName)
-                            .font(.system(size: 18, weight: .bold))
+                            .font(Theme.font(18, weight: .bold))
                             .foregroundStyle(Theme.textPrimary)
                             .lineLimit(1)
                         if target.hasScorePage {
@@ -180,7 +180,7 @@ struct PlayerShotSheet: View {
                                     .frame(width: 1, height: 11)
                             }
                             Text(tag)
-                                .font(.system(size: 13))
+                                .font(Theme.font(13))
                                 .foregroundStyle(Theme.textSecondary)
                         }
                     }
@@ -211,7 +211,7 @@ struct PlayerShotSheet: View {
                     withAnimation(.easeInOut(duration: 0.14)) { selectedQuarter = q }
                 } label: {
                     Text(q)
-                        .font(.system(size: 13, weight: sel ? .semibold : .regular))
+                        .font(Theme.font(13, weight: sel ? .semibold : .regular))
                         .foregroundStyle(sel ? Theme.textPrimary : Theme.textSecondary)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 8)
@@ -246,11 +246,11 @@ struct PlayerShotSheet: View {
             ForEach(Array(cols.enumerated()), id: \.offset) { _, col in
                 VStack(spacing: 3) {
                     Text(col.0)
-                        .font(.system(size: 16, weight: .bold))
+                        .font(Theme.font(16, weight: .bold))
                         .monospacedDigit()
                         .foregroundStyle(Theme.textPrimary)
                     Text(col.1)
-                        .font(.system(size: 11))
+                        .font(Theme.font(11))
                         .foregroundStyle(Theme.textSecondary)
                 }
                 .frame(maxWidth: .infinity)
@@ -290,13 +290,13 @@ struct PlayerShotSheet: View {
             ForEach(Array(items.enumerated()), id: \.offset) { _, item in
                 VStack(spacing: 4) {
                     Text(item.0)
-                        .font(.system(size: 14, weight: .bold))
+                        .font(Theme.font(14, weight: .bold))
                         .monospacedDigit()
                         .foregroundStyle(Theme.textPrimary)
                         .lineLimit(1)
                         .minimumScaleFactor(0.8)
                     Text(item.1)
-                        .font(.system(size: 11))
+                        .font(Theme.font(11))
                         .foregroundStyle(Theme.textSecondary)
                 }
                 .frame(maxWidth: .infinity)
@@ -477,11 +477,11 @@ private struct ShotCourtView: View {
                         VStack(alignment: .leading, spacing: 2) {
                             if !scoreSummary.isEmpty {
                                 Text(scoreSummary)
-                                    .font(.system(size: 11, weight: .medium))
+                                    .font(Theme.font(11, weight: .medium))
                             }
                             if !matchTime.isEmpty {
                                 Text(matchTime)
-                                    .font(.system(size: 10))
+                                    .font(Theme.font(10))
                             }
                         }
                         .foregroundStyle(amoled ? Color.white.opacity(0.55) : Color(hex: 0x9C754A))
@@ -498,7 +498,7 @@ private struct ShotCourtView: View {
                                 Text("未中")
                             }
                         }
-                        .font(.system(size: 10, weight: .medium))
+                        .font(Theme.font(10, weight: .medium))
                         .foregroundStyle(amoled ? Color.white.opacity(0.65) : Color(hex: 0x8A643B))
                         .padding(.horizontal, 7)
                         .padding(.vertical, 3)
