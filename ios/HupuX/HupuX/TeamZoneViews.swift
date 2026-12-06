@@ -346,7 +346,7 @@ struct TeamNewsTabContent: View {
         if items.isEmpty {
             TeamEmptyCard(text: "暂无球队资讯")
         } else {
-            LazyVGrid(columns: columns, spacing: 10) {
+            LazyVGrid(columns: columns, alignment: .leading, spacing: 10) {
                 ForEach(items) { item in
                     TabRouteLink(value: PostRoute(tid: item.tid)) {
                         HStack(alignment: .top, spacing: 12) {
@@ -466,7 +466,7 @@ struct TeamScheduleTabContent: View {
             if filteredMatches.isEmpty {
                 TeamEmptyCard(text: "该筛选下暂无赛程")
             } else {
-                LazyVGrid(columns: columns, spacing: 8) {
+                LazyVGrid(columns: columns, alignment: .leading, spacing: 8) {
                     ForEach(filteredMatches) { match in
                         TabRouteLink(value: ScoreRoute.match(MatchRoutePayload(match: match.toMatchItem()))) {
                             scheduleRow(match)

@@ -115,7 +115,7 @@ struct ZoneDetailView: View {
     }
 
     private var gridColumns: [GridItem] {
-        layout.feedColumns(detailOpen: isSplitDetailOpen)
+        layout.cardColumns(detailOpen: isSplitDetailOpen)
     }
 
     var body: some View {
@@ -174,6 +174,13 @@ struct ZoneDetailView: View {
         .navigationBarTitleDisplayMode(.inline)
         .detailTabBarVisibility()
         .toolbar {
+            // 内屏横屏时栏宽一变，系统会把返回键在顶栏和右侧悬浮栏之间挪来挪去，标题也跟着从靠左跳到居中。
+            // 标题固定放在正中，随左栏变宽变窄平滑移动。
+            ToolbarItem(placement: .principal) {
+                Text(resolvedName)
+                    .font(.headline)
+                    .lineLimit(1)
+            }
             ToolbarItem(placement: .topBarTrailing) {
                 Button { togglePin() } label: {
                     Image(systemName: isPinned ? "pin.fill" : "pin")
@@ -241,7 +248,7 @@ struct ZoneDetailView: View {
     @ViewBuilder
     private var forumContent: some View {
         sortBar
-        LazyVGrid(columns: gridColumns, spacing: 10) {
+        LazyVGrid(columns: gridColumns, alignment: .leading, spacing: 10) {
             ForEach(Array(posts.enumerated()), id: \.offset) { idx, post in
                 TabRouteLink(value: PostRoute(tid: post.tid)) {
                     PostRow(post: post)

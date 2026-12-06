@@ -19,7 +19,23 @@ final class AppRouter {
     /// 主栏导航栈（存放专区、话题等列表容器）：内屏未打开帖子时占满全宽，不提前分屏。
     private var primaryStacks = Dictionary(uniqueKeysWithValues: AppTab.allCases.map { ($0, [AppRoute]()) })
     /// 右侧阅读栏导航栈（存放帖子、比赛详情、设置等）：保留已打开帖子历史，右侧侧滑可逐篇回退。
-    private var detailStacks = Dictionary(uniqueKeysWithValues: AppTab.allCases.map { ($0, [AppRoute]()) })
+    private var detailStorage = Dictionary(uniqueKeysWithValues: AppTab.allCases.map { ($0, [AppRoute]()) })
+
+    /// Every change goes through here so the list beside the reading pane can keep its place when the pane
+    /// opens or closes (see `SplitScrollAnchor`).
+    private var detailStacks: [AppTab: [AppRoute]] {
+        get { detailStorage }
+        set {
+            if let tab = AppTab.allCases.first(where: { (detailStorage[$0] ?? []).isEmpty != (newValue[$0] ?? []).isEmpty }) {
+                let opening = !(newValue[tab] ?? []).isEmpty
+                SplitScrollAnchor.paneWillToggle(
+                    opening: opening,
+                    route: Self.listSelection(in: opening ? newValue[tab] ?? [] : detailStorage[tab] ?? [])
+                )
+            }
+            detailStorage = newValue
+        }
+    }
 
     var canPop: Bool { canPop(selectedTab) }
 
@@ -37,8 +53,11 @@ final class AppRouter {
 
     /// 左侧列表高亮用的当前详情路由。
     func selectedDetailRoute(for tab: AppTab) -> AppRoute? {
-        let stack = detailStacks[tab] ?? []
-        return stack.last(where: \.isListSelectableDetail) ?? stack.last
+        Self.listSelection(in: detailStacks[tab] ?? [])
+    }
+
+    private static func listSelection(in stack: [AppRoute]) -> AppRoute? {
+        stack.last(where: \.isListSelectableDetail) ?? stack.last
     }
 
     /// 发现/专区页当前位于哪个具体专区（nil 表示位于「全部专区」列表根部）。

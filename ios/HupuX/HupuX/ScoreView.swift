@@ -45,7 +45,7 @@ struct ScoreView: View {
                     }
                 }
                 if layout == .compact { tagBar }
-                content(columns: layout.feedColumns(detailOpen: detailOpen))
+                content(columns: layout.cardColumns(detailOpen: detailOpen, inset: 0))
             }
             .background(Theme.appBg)
         } sidebar: { expanded in
@@ -137,7 +137,7 @@ struct ScoreView: View {
                             .font(Theme.font(13, weight: .bold))
                             .foregroundStyle(day.isToday ? Theme.red : Theme.textSecondary)
                             .padding(.horizontal, 20).padding(.top, 6)
-                        LazyVGrid(columns: columns, spacing: 8) {
+                        LazyVGrid(columns: columns, alignment: .leading, spacing: 8) {
                             ForEach(day.matches, id: \.matchId) { match in
                                 TabRouteLink(value: ScoreRoute.match(MatchRoutePayload(match: match))) {
                                     MatchCard(match: match)

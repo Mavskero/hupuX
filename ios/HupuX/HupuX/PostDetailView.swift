@@ -667,6 +667,8 @@ struct SubRepliesView: View {
 // MARK: - HTML → 纯文本
 
 enum HTMLText {
+    private static let imgTag = #"(?i)<img(?:[^>"']|"[^"]*"|'[^']*')*>"#
+
     /// 拆出纯文本 + 图片 URL（评论正文用，图片单独用 AsyncImage 渲染）。
     static func parse(_ html: String) -> (text: String, images: [String]) {
         var images: [String] = []
@@ -678,7 +680,8 @@ enum HTMLText {
                 if !url.isEmpty { images.append(url) }
             }
         }
-        var s = html.replacingOccurrences(of: "(?i)<img[^>]*>", with: "", options: .regularExpression)
+        // 图片地址里可能带 `>`（七牛的 `thumbnail/225x>`），引号里的部分整个跳过，标签才不会提前截断、漏出半截地址。
+        var s = html.replacingOccurrences(of: imgTag, with: "", options: .regularExpression)
         s = s.replacingOccurrences(of: "(?i)<br\\s*/?>", with: "\n", options: .regularExpression)
         s = s.replacingOccurrences(of: "(?i)</p>", with: "\n", options: .regularExpression)
         s = s.replacingOccurrences(of: "(?i)</div>", with: "\n", options: .regularExpression)
@@ -694,7 +697,7 @@ enum HTMLText {
         s = s.replacingOccurrences(of: "(?i)<br\\s*/?>", with: "\n", options: .regularExpression)
         s = s.replacingOccurrences(of: "(?i)</p>", with: "\n", options: .regularExpression)
         s = s.replacingOccurrences(of: "(?i)</div>", with: "\n", options: .regularExpression)
-        s = s.replacingOccurrences(of: "(?i)<img[^>]*>", with: "[图]", options: .regularExpression)
+        s = s.replacingOccurrences(of: imgTag, with: "[图]", options: .regularExpression)
         s = s.replacingOccurrences(of: "<[^>]+>", with: "", options: .regularExpression)
         let entities = ["&amp;": "&", "&lt;": "<", "&gt;": ">", "&quot;": "\"", "&#39;": "'", "&nbsp;": " "]
         for (k, v) in entities { s = s.replacingOccurrences(of: k, with: v) }

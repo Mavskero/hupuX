@@ -21,7 +21,7 @@ struct TopicDetailView: View {
 
     var body: some View {
         ScrollView {
-            LazyVGrid(columns: layout.feedColumns(detailOpen: isSplitDetailOpen), spacing: 10) {
+            LazyVGrid(columns: layout.cardColumns(detailOpen: isSplitDetailOpen), alignment: .leading, spacing: 10) {
                 ForEach(Array(posts.enumerated()), id: \.offset) { idx, post in
                     TabRouteLink(value: PostRoute(tid: post.tid)) {
                         PostRow(post: post)
@@ -39,6 +39,12 @@ struct TopicDetailView: View {
         .background(Theme.appBg)
         .navigationTitle(name)
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            // 同专区页：标题固定居中，左栏宽度变化时平滑移动。
+            ToolbarItem(placement: .principal) {
+                Text(name).font(.headline).lineLimit(1)
+            }
+        }
         .detailTabBarVisibility()
         .task { if posts.isEmpty { await loadInitial() } }
     }

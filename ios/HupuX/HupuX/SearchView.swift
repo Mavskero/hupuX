@@ -70,7 +70,7 @@ struct SearchView: View {
             let detailOpen = layout == .split && router.hasDetail(.search)
             VStack(spacing: 0) {
                 header(layout: layout, detailOpen: detailOpen)
-                content(columns: layout.feedColumns(detailOpen: detailOpen))
+                content(columns: layout.cardColumns(detailOpen: detailOpen))
             }
             .background(Theme.appBg)
         } sidebar: { expanded in
@@ -181,7 +181,7 @@ struct SearchView: View {
             emptyResults
         default:
             ScrollView {
-                LazyVGrid(columns: columns, spacing: 10) {
+                LazyVGrid(columns: columns, alignment: .leading, spacing: 10) {
                     switch page {
                     case .posts(let posts):
                         ForEach(posts, id: \.tid) { post in

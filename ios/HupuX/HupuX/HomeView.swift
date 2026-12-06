@@ -546,7 +546,7 @@ struct HomeView: View {
             let detailOpen = layout == .split && router.hasDetail(.home)
             // 内屏一直用卡片样式；打开帖子时只是从两列变成一列，卡片本身不换样式、不变宽。
             let isWideUnsplit = layout != .compact
-            let columns = layout.feedColumns(detailOpen: detailOpen)
+            let columns = layout.cardColumns(detailOpen: detailOpen)
 
             VStack(spacing: 0) {
                 if layout == .compact {
@@ -812,7 +812,7 @@ private struct HomeChannelPage: View {
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 36)
                     } else if isWideUnsplit {
-                        LazyVGrid(columns: columns, spacing: 10) {
+                        LazyVGrid(columns: columns, alignment: .leading, spacing: 10) {
                             ForEach(Array(state.items.enumerated()), id: \.element.id) { idx, item in
                                 TabRouteLink(value: PostRoute(tid: item.tid)) {
                                     HomeNewsRow(item: item, cardStyle: true)
@@ -914,7 +914,7 @@ private struct HomeChannelPage: View {
                         .transition(.move(edge: .top).combined(with: .opacity))
                 }
 
-                LazyVGrid(columns: columns, spacing: 10) {
+                LazyVGrid(columns: columns, alignment: .leading, spacing: 10) {
                     ForEach(Array(store.recommendPosts.enumerated()), id: \.element.tid) { idx, post in
                         TabRouteLink(value: PostRoute(tid: post.tid)) {
                             PostRow(post: post)
@@ -990,7 +990,7 @@ private struct HomeChannelPage: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
             ScrollView {
-                LazyVGrid(columns: columns, spacing: 8) {
+                LazyVGrid(columns: columns, alignment: .leading, spacing: 8) {
                     ForEach(store.hotItems, id: \.tagId) { item in
                         TabRouteLink(value: TopicRoute(tagId: item.tagId, name: item.tagName)) {
                             hotRow(item)
@@ -1070,7 +1070,7 @@ private struct HomeChannelPage: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
             ScrollView {
-                LazyVGrid(columns: columns, spacing: 10) {
+                LazyVGrid(columns: columns, alignment: .leading, spacing: 10) {
                     ForEach(Array(state.posts.enumerated()), id: \.element.tid) { idx, post in
                         TabRouteLink(value: PostRoute(tid: post.tid)) {
                             PostRow(post: post)

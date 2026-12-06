@@ -647,11 +647,15 @@ class HupuScraper(private val client: HttpClient) {
             // data-gif 必须排在 src 前面：动图节点的 src 是 OSS 转出来的**静态 jpg**
             // （`....gif?x-oss-process=image/resize,w_2048/format,jpg`，实测 content-type
             // 就是 image/jpeg），用它的话 GIF 在正文里是不会动的；data-gif 才是原始动图。
+            //
+            // 静态图的 src 是 600px 宽、质量 60 的 jpg 缩略图（`resize,w_600/format,jpg/quality,Q_60`），
+            // 在内屏上明显发糊。data-origin 指向原图，只是带了个转 png 的参数（jpg 照片会胀到好几倍），
+            // 去掉参数就是原始文件。
             doc.select("center.hupu-img, [data-hupu-node='image'] center").forEach { center ->
                 val src = center.attr("data-gif").takeIf { it.isNotEmpty() }
-                    ?: center.attr("src").takeIf { it.isNotEmpty() }
+                    ?: center.attr("data-origin").substringBefore("?x-oss-process").takeIf { it.isNotEmpty() }
                     ?: center.attr("data_url").takeIf { it.isNotEmpty() }
-                    ?: center.attr("data-origin").takeIf { it.isNotEmpty() }
+                    ?: center.attr("src").takeIf { it.isNotEmpty() }
                     ?: return@forEach
                 center.before("""<img src="${src.replace("\"", "&quot;")}">""")
                 center.remove()
