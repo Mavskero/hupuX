@@ -144,7 +144,9 @@ private struct SplitCardCanvas<Item, ID: Hashable, Card: View>: View {
         // Lists whose scroll content has no `splitCardScrollContent()` slide only the cards.
         .offset(y: model.ownShift.offset)
         .onGeometryChange(for: CGRect.self) { $0.bounds(of: .scrollView) ?? .zero } action: { rect in
-            model.noteViewport(rect)
+            // While the cards move, the cards to build are already fixed (see `toggle`); building more
+            // mid-move would cost frames.
+            if model.transition == nil { model.noteViewport(rect) }
         }
         // Cards above the top one on screen were placed by an estimate until they were measured; keep the
         // cards on screen where they are when that changes their places.
@@ -256,17 +258,26 @@ private struct SplitCardCanvas<Item, ID: Hashable, Card: View>: View {
             let shift = clampedShift(scroll, anchor: anchor, before: before, after: after, extraHeight: floor - before.height)
             model.transition?.minHeight = max(before.height, after.height)
 
-            // The cards move to their new places while the whole scroll content (the header above the cards
-            // too) slides by the distance the list scrolls, in one animation, so they stay in step even if
-            // building the reading pane holds up a frame. Once it is over the list really scrolls there and
-            // the slide is taken back, in the same frame.
+            // The list scrolls to where it ends up right away (so the navigation bar takes its final look
+            // now, not when the cards land), with the whole scroll content (the header above the cards too)
+            // put back where it was by a slide...
             let slide = scrollShift ?? model.ownShift
-            model.pendingScroll = SplitCardModel.PendingScroll(scroll: scroll, distance: shift, slide: slide)
-            withAnimation(TabLayout.splitAnimation(reduceMotion: reduceMotion), completionCriteria: .logicallyComplete) {
-                model.columns = new
-                slide.offset = -shift
-            } completion: {
-                if model.generation == generation { model.finishTransition() }
+            model.activeSlide = slide
+            var still = Transaction()
+            still.disablesAnimations = true
+            withTransaction(still) { slide.offset = shift }
+            scroll.contentOffset.y += shift
+
+            // ...which then goes to nothing while the cards move to their new places, in one animation, so
+            // the two stay in step even if building the reading pane holds up a frame.
+            DispatchQueue.main.async {
+                guard model.generation == generation else { return }
+                withAnimation(TabLayout.splitAnimation(reduceMotion: reduceMotion), completionCriteria: .logicallyComplete) {
+                    model.columns = new
+                    slide.offset = 0
+                } completion: {
+                    if model.generation == generation { model.finishTransition() }
+                }
             }
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
                 if model.generation == generation { model.finishTransition() }
@@ -388,14 +399,8 @@ private final class SplitCardModel {
     @ObservationIgnored weak var probe: ScrollProbe.ProbeView?
     /// Slides the cards when the scroll content around them cannot slide (see `SplitScrollShift`).
     let ownShift = SplitScrollShift()
-    /// The scroll that the slide of the current move stands for, made when the move is over.
-    @ObservationIgnored var pendingScroll: PendingScroll?
-
-    struct PendingScroll {
-        weak var scroll: UIScrollView?
-        let distance: CGFloat
-        let slide: SplitScrollShift
-    }
+    /// The slide of the current move, taken back if the move is cut short.
+    @ObservationIgnored var activeSlide: SplitScrollShift?
     @ObservationIgnored private(set) var generation = 0
     /// Measured heights so far, for the cards not measured yet (headers and cards apart).
     @ObservationIgnored private var measured: [Bool: (total: CGFloat, count: CGFloat)] = [:]
@@ -449,12 +454,9 @@ private final class SplitCardModel {
 
     func finishTransition() {
         generation += 1
-        if let pending = pendingScroll {
-            pendingScroll = nil
-            if let scroll = pending.scroll, abs(pending.distance) > 0.1 {
-                scroll.contentOffset.y += pending.distance
-            }
-            pending.slide.offset = 0
+        if let slide = activeSlide {
+            activeSlide = nil
+            if slide.offset != 0 { slide.offset = 0 }
         }
         if transition != nil { transition = nil }
     }

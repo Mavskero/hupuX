@@ -28,6 +28,8 @@ final class AppRouter {
         set {
             if let tab = AppTab.allCases.first(where: { (detailStorage[$0] ?? []).isEmpty != (newValue[$0] ?? []).isEmpty }) {
                 let opening = !(newValue[tab] ?? []).isEmpty
+                // Closing widens the list column at once (see AdaptiveTab); its bar fades to the new layout.
+                if !opening { ListColumnBarCrossfade.run(tab: tab) }
                 SplitPaneToggle.selection = Self.listSelection(in: opening ? newValue[tab] ?? [] : detailStorage[tab] ?? [])
             }
             detailStorage = newValue

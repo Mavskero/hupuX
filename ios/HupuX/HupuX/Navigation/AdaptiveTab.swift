@@ -95,6 +95,8 @@ struct AdaptiveTab<ListContent: View, SidebarContent: View>: View {
     @Environment(AppRouter.self) private var router
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var measuredLayout: TabLayout?
+    /// Set once the reading pane has finished sliding in: only then does the list column narrow.
+    @State private var columnNarrowed = false
 
     let tab: AppTab
     let prompt: LocalizedStringKey
@@ -113,7 +115,11 @@ struct AdaptiveTab<ListContent: View, SidebarContent: View>: View {
             let listWidth = TabLayout.singleColumnWidth(ofTwoColumn: proxy.size.width - sidebarWidth)
 
             let showsSidebar = layout != .compact && !detailOpen
-            let columnWidth = detailOpen ? listWidth : max(0, proxy.size.width - (layout == .compact ? 0 : sidebarWidth))
+            // 左栏的宽度不做动画：逐帧改宽度会让导航栈和整页列表每一帧都重新排版，开合时严重掉帧。
+            // 打开帖子时左栏先保持原宽（卡片在里面移到一列，阅读区从右边盖过来），阅读区到位后再一次收窄；
+            // 关闭时一开始就放宽，放宽的部分在阅读区底下，随它滑走露出来。
+            let narrow = detailOpen && columnNarrowed
+            let columnWidth = narrow ? listWidth : max(0, proxy.size.width - (layout == .compact ? 0 : sidebarWidth))
 
             // 所有布局共用同一个主栏导航栈，只换它绑定的路径：内屏横屏分栏时是主栏路径（专区、话题），
             // 外屏和内屏竖屏是主栏 + 阅读栏合并的路径。这样折叠 / 展开 / 旋转时列表本身不会被重建，
@@ -134,19 +140,21 @@ struct AdaptiveTab<ListContent: View, SidebarContent: View>: View {
             }
             // 推进去的专区、话题页各自忽略右缘安全区（见 listColumnInsets）。
             .environment(\.ignoresTrailingInsetInListColumn, detailOpen)
-            // 左栏跟着阅读区一起变窄 / 变宽：顶栏标题、右上按钮和专区介绍随宽度移动；帖子卡片是固定宽度
-            // （见 TabLayout.cardColumns），只是从两列移到一列的新位置（或反过来），文字不会重排。
+            // 帖子卡片是固定宽度（见 TabLayout.cardColumns），只是从两列移到一列的新位置（或反过来），文字不会重排。
             .frame(width: columnWidth)
+            .transaction(value: columnWidth) { $0.animation = nil }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .animation(TabLayout.splitAnimation(reduceMotion: reduceMotion)) { $0.offset(x: showsSidebar ? sidebarWidth : 0) }
             // 侧栏和阅读区浮在左栏两边，进出时不占左栏的布局，左栏的宽度不会被它们中途挤变。
             .overlay(alignment: .leading) {
-                if showsSidebar {
+                if layout != .compact {
+                    // 打开帖子时侧栏滑走、左栏跟着平移；关闭时侧栏和左栏一起从左边滑回来。
+                    // 侧栏一直留着（只是移到屏幕外），关闭帖子时不用在动画开头重新构建一遍。
                     AppSidebar(expanded: dockedSidebar, toggle: toggleSidebar, content: sidebar)
                         .frame(width: sidebarWidth)
-                        .accessibilityHidden(layout == .portrait && router.sidebarExpanded)
-                        // 打开帖子时侧栏滑走、左栏跟着平移；关闭时侧栏和左栏一起从左边滑回来。
-                        .transition(.move(edge: .leading))
+                        .offset(x: showsSidebar ? 0 : -sidebarWidth - 1)
+                        .allowsHitTesting(showsSidebar)
+                        .accessibilityHidden(!showsSidebar || (layout == .portrait && router.sidebarExpanded))
                 }
             }
             .overlay(alignment: .trailing) {
@@ -163,11 +171,20 @@ struct AdaptiveTab<ListContent: View, SidebarContent: View>: View {
                             }
                             .hupuDestinations()
                         }
+                        // 阅读区滑出时会移到右缘悬浮标签栏底下，系统随之逐帧加大右侧安全区，帖子每一帧都重新排版
+                        // （文字一路换行，也很耗时）。这里不跟系统的右缘安全区走，固定按停稳时的位置给内容留边。
+                        .safeAreaPadding(.trailing, proxy.safeAreaInsets.trailing)
+                        .ignoresSafeArea(.container, edges: .trailing)
                     }
-                    .frame(width: max(0, proxy.size.width - listWidth))
+                    .frame(width: max(0, proxy.size.width - listWidth) + proxy.safeAreaInsets.trailing)
                     .frame(maxHeight: .infinity)
                     .background(Theme.appBg)
-                    .transition(.move(edge: .trailing))
+                    .offset(x: proxy.safeAreaInsets.trailing)
+                    // 只滑动画面，不逐帧移动导航栈本身（那样它每一帧都要重新排版）。
+                    .transition(.modifier(
+                        active: RenderSlide(x: max(0, proxy.size.width - listWidth) + proxy.safeAreaInsets.trailing),
+                        identity: RenderSlide(x: 0)
+                    ))
                 }
             }
             // 侧栏收起 / 展开、阅读区滑入 / 滑出、左栏平移一起动；左栏自己的内容不动（见上面的 transaction）。
@@ -194,6 +211,19 @@ struct AdaptiveTab<ListContent: View, SidebarContent: View>: View {
             }
             .onChange(of: layout) { old, new in
                 if old == .compact || new == .compact { router.sidebarExpanded = false }
+            }
+            .onChange(of: detailOpen, initial: true) { _, open in
+                guard open else {
+                    columnNarrowed = false
+                    return
+                }
+                guard !columnNarrowed else { return }
+                DispatchQueue.main.asyncAfter(deadline: .now() + (reduceMotion ? 0.25 : 0.45)) {
+                    guard layout == .split && router.hasDetail(tab) else { return }
+                    // 收窄时顶栏标题、按钮换到新位置；旧顶栏淡出，不是一下跳过去。
+                    ListColumnBarCrossfade.run(tab: tab, width: listWidth)
+                    columnNarrowed = true
+                }
             }
             .environment(\.revealTabList, layout == .portrait ? revealList : nil)
             .environment(\.closeSidebarDrawer, layout == .portrait ? closeDrawer : nil)
@@ -546,6 +576,7 @@ private struct RootNavigationBarHider: UIViewRepresentable {
 
     func updateUIView(_ view: HiderView, context: Context) {
         view.tab = tab
+        ListColumnBarCrossfade.columns.setObject(view, forKey: "\(tab)" as NSString)
         view.enforceSoon()
     }
 
@@ -607,5 +638,50 @@ private extension UIViewController {
             current = vc.parent
         }
         return false
+    }
+}
+
+/// Fades the list column's navigation bar from how it looked to how it looks after the column changes
+/// width in one step (see `AdaptiveTab`): its title and buttons move to their new places without jumping.
+@MainActor
+enum ListColumnBarCrossfade {
+    static let columns = NSMapTable<NSString, UIView>.strongToWeakObjects()
+
+    /// Call just before the column changes width. `width` limits the faded part to the column's visible
+    /// width (the rest is under the reading pane); by default the bar's own width.
+    static func run(tab: AppTab, width: CGFloat? = nil) {
+        guard let view = columns.object(forKey: "\(tab)" as NSString), let window = view.window,
+              let nav = view.owningViewController?.navigationController, !nav.isNavigationBarHidden
+        else { return }
+        let bar = nav.navigationBar
+        var band = bar.convert(bar.bounds, to: window)
+        band.size.height = band.maxY
+        band.origin.y = 0
+        if let width { band.size.width = min(band.width, width) }
+        guard band.width > 0, band.height > 0,
+              let snapshot = window.resizableSnapshotView(from: band, afterScreenUpdates: false, withCapInsets: .zero)
+        else { return }
+        snapshot.frame = band
+        snapshot.isUserInteractionEnabled = false
+        window.addSubview(snapshot)
+        UIView.animate(withDuration: 0.22, delay: 0.03, options: [.curveEaseOut]) {
+            snapshot.alpha = 0
+        } completion: { _ in
+            snapshot.removeFromSuperview()
+        }
+    }
+}
+
+/// Slides a view as drawn, leaving its frame (and anything UIKit lays out inside it) where it is.
+private struct RenderSlide: ViewModifier, Animatable {
+    var x: CGFloat
+
+    nonisolated var animatableData: CGFloat {
+        get { x }
+        set { x = newValue }
+    }
+
+    func body(content: Content) -> some View {
+        content.visualEffect { [x] effect, _ in effect.offset(x: x) }
     }
 }

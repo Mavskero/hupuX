@@ -1173,8 +1173,24 @@ private struct ChannelPager<Page: View>: View {
             }
             .onChange(of: selection) { _, value in
                 guard position != value else { return }
-                withAnimation(reduceMotion ? nil : .smooth(duration: 0.3)) { position = value }
+                // Only a neighbouring channel slides in. Further away, sliding would build every channel on
+                // the way (each a whole feed) during the animation; go straight there instead.
+                let from = position.flatMap { channels.firstIndex(of: $0) }
+                let to = channels.firstIndex(of: value)
+                let adjacent = from != nil && to != nil && abs(from! - to!) <= 1
+                if adjacent && !reduceMotion {
+                    withAnimation(.smooth(duration: 0.3)) { position = value }
+                } else {
+                    var transaction = Transaction()
+                    transaction.disablesAnimations = true
+                    withTransaction(transaction) { position = value }
+                }
             }
+        }
+        // The pages sit side by side; the scroll view reaches under the floating tab bar at the trailing
+        // edge, where the next channel's page would show. Cut the pages off at the pager's sides.
+        .mask {
+            Rectangle().padding(.vertical, -2000)
         }
     }
 }
