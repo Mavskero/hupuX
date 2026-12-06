@@ -23,6 +23,8 @@ struct PostDetailView: View {
     @State private var loading = true
     @State private var errorText: String?
     @State private var bodyHeight: CGFloat = 1
+    /// The post is shown once its body is laid out (see `HTMLBodyView.onReady`), all at once.
+    @State private var bodyReady = false
     @State private var scrollPosition: PostScrollTarget?
 
     @State private var showReply = false
@@ -65,6 +67,7 @@ struct PostDetailView: View {
             _isCollected = State(initialValue: h.isCollected)
             _isRecommended = State(initialValue: h.isRecommended)
             _bodyHeight = State(initialValue: h.bodyHeight)
+            _bodyReady = State(initialValue: true)
             _scrollPosition = State(initialValue: h.scrollPosition)
             _sortMode = State(initialValue: h.sortMode)
             _commentPage = State(initialValue: h.commentPage)
@@ -132,6 +135,19 @@ struct PostDetailView: View {
                 }
                 .scrollPosition(id: $scrollPosition)
                 .background(Theme.appBg)
+                // 正文（网页）排好版、图片留好位置之前先不显示，免得标题和评论先出来、再被正文顶下去。
+                .opacity(bodyReady ? 1 : 0)
+                .overlay {
+                    if !bodyReady {
+                        ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+                    }
+                }
+                .animation(.easeOut(duration: 0.18), value: bodyReady)
+                .task {
+                    // Whatever happens in the web view, the post shows.
+                    try? await Task.sleep(for: .seconds(5))
+                    bodyReady = true
+                }
             } else if loading {
                 ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity).background(Theme.appBg)
             } else {
@@ -246,8 +262,10 @@ struct PostDetailView: View {
             HTMLBodyView(
                 html: post.content,
                 fontScale: FontSettings.shared.scale,
-                height: $bodyHeight
-            ) { viewerImage = ViewerImage($0) }
+                height: $bodyHeight,
+                onImageTap: { viewerImage = ViewerImage($0) },
+                onReady: { bodyReady = true }
+            )
                 .frame(height: bodyHeight)
                 .padding(.top, 12)
         }
@@ -291,7 +309,7 @@ struct PostDetailView: View {
     }
 
     private func avatar(_ url: String, size: CGFloat) -> some View {
-        AsyncImage(url: URL(string: url)) { phase in
+        AsyncImage(url: URL(string: url), transaction: Transaction(animation: .easeOut(duration: 0.15))) { phase in
             if case .success(let img) = phase { img.resizable().scaledToFill() } else { Theme.placeholder }
         }
         .frame(width: size, height: size).clipShape(Circle())

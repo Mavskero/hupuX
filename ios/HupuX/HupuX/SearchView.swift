@@ -181,12 +181,22 @@ struct SearchView: View {
             emptyResults
         default:
             ScrollView {
+                if case .posts(let posts) = page {
+                    SplitCardGrid(
+                        items: posts,
+                        id: { _, post in post.tid },
+                        route: { PostRoute(tid: $0.tid).appRoute },
+                        scrollTo: visibleResult
+                    ) { _, post in
+                        TabRouteLink(value: PostRoute(tid: post.tid)) { PostRow(post: post) }
+                    }
+                    .padding(14)
+                    .splitCardScrollContent()
+                } else {
                 LazyVGrid(columns: columns, alignment: .leading, spacing: 10) {
                     switch page {
-                    case .posts(let posts):
-                        ForEach(posts, id: \.tid) { post in
-                            TabRouteLink(value: PostRoute(tid: post.tid)) { PostRow(post: post) }
-                        }
+                    case .posts:
+                        EmptyView()
                     case .zones(let zones):
                         ForEach(zones, id: \.topicId) { zone in
                             let route = ZoneRoute(topicId: zone.topicId, name: zone.topicName)
@@ -201,6 +211,7 @@ struct SearchView: View {
                 }
                 .scrollTargetLayout()
                 .padding(14)
+                }
             }
             .scrollPosition(id: $visibleResult)
         }

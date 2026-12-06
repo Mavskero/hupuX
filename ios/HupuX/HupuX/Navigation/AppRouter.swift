@@ -21,17 +21,14 @@ final class AppRouter {
     /// 右侧阅读栏导航栈（存放帖子、比赛详情、设置等）：保留已打开帖子历史，右侧侧滑可逐篇回退。
     private var detailStorage = Dictionary(uniqueKeysWithValues: AppTab.allCases.map { ($0, [AppRoute]()) })
 
-    /// Every change goes through here so the list beside the reading pane can keep its place when the pane
-    /// opens or closes (see `SplitScrollAnchor`).
+    /// Every change goes through here so the list beside the reading pane knows which card to keep in place
+    /// when the pane opens or closes (see `SplitCardGrid`).
     private var detailStacks: [AppTab: [AppRoute]] {
         get { detailStorage }
         set {
             if let tab = AppTab.allCases.first(where: { (detailStorage[$0] ?? []).isEmpty != (newValue[$0] ?? []).isEmpty }) {
                 let opening = !(newValue[tab] ?? []).isEmpty
-                SplitScrollAnchor.paneWillToggle(
-                    opening: opening,
-                    route: Self.listSelection(in: opening ? newValue[tab] ?? [] : detailStorage[tab] ?? [])
-                )
+                SplitPaneToggle.selection = Self.listSelection(in: opening ? newValue[tab] ?? [] : detailStorage[tab] ?? [])
             }
             detailStorage = newValue
         }

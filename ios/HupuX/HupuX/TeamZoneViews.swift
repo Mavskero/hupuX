@@ -346,8 +346,7 @@ struct TeamNewsTabContent: View {
         if items.isEmpty {
             TeamEmptyCard(text: "暂无球队资讯")
         } else {
-            LazyVGrid(columns: columns, alignment: .leading, spacing: 10) {
-                ForEach(items) { item in
+            SplitCardGrid(items: items, id: { _, item in item.id }, route: { PostRoute(tid: $0.tid).appRoute }) { _, item in
                     TabRouteLink(value: PostRoute(tid: item.tid)) {
                         HStack(alignment: .top, spacing: 12) {
                             VStack(alignment: .leading, spacing: 8) {
@@ -390,7 +389,6 @@ struct TeamNewsTabContent: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .background(Theme.cardBg, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                     }
-                }
             }
         }
     }
@@ -466,11 +464,14 @@ struct TeamScheduleTabContent: View {
             if filteredMatches.isEmpty {
                 TeamEmptyCard(text: "该筛选下暂无赛程")
             } else {
-                LazyVGrid(columns: columns, alignment: .leading, spacing: 8) {
-                    ForEach(filteredMatches) { match in
-                        TabRouteLink(value: ScoreRoute.match(MatchRoutePayload(match: match.toMatchItem()))) {
-                            scheduleRow(match)
-                        }
+                SplitCardGrid(
+                    items: filteredMatches,
+                    id: { _, match in match.id },
+                    spacing: 8,
+                    route: { ScoreRoute.match(MatchRoutePayload(match: $0.toMatchItem())).appRoute }
+                ) { _, match in
+                    TabRouteLink(value: ScoreRoute.match(MatchRoutePayload(match: match.toMatchItem()))) {
+                        scheduleRow(match)
                     }
                 }
             }

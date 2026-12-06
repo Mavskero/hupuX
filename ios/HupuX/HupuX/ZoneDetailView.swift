@@ -120,38 +120,41 @@ struct ZoneDetailView: View {
 
     var body: some View {
         ScrollView {
-            LazyVStack(spacing: 10) {
-                if let entry = teamEntry {
-                    TeamZoneHeaderBanner(entry: entry, zoneDetail: detail)
-                    TeamZoneTabBar(tabs: availableTabs, selected: $activeTab)
-                } else if let detail {
-                    headerCard(detail)
-                    if isTeamZone {
+            VStack {
+                LazyVStack(spacing: 10) {
+                    if let entry = teamEntry {
+                        TeamZoneHeaderBanner(entry: entry, zoneDetail: detail)
+                        TeamZoneTabBar(tabs: availableTabs, selected: $activeTab)
+                    } else if let detail {
+                        headerCard(detail)
+                        if isTeamZone {
+                            TeamZoneTabBar(tabs: availableTabs, selected: $activeTab)
+                        }
+                        if isTeamZone && teamLoading {
+                            HStack(spacing: 8) {
+                                ProgressView().controlSize(.small)
+                                Text("正在加载球队战绩与资料…")
+                                    .font(Theme.font(12))
+                                    .foregroundStyle(Theme.textTertiary)
+                            }
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 6)
+                        }
+                    } else if isTeamZone {
+                        if teamLoading {
+                            ProgressView("加载球队专区…")
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 24)
+                        }
                         TeamZoneTabBar(tabs: availableTabs, selected: $activeTab)
                     }
-                    if isTeamZone && teamLoading {
-                        HStack(spacing: 8) {
-                            ProgressView().controlSize(.small)
-                            Text("正在加载球队战绩与资料…")
-                                .font(Theme.font(12))
-                                .foregroundStyle(Theme.textTertiary)
-                        }
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 6)
-                    }
-                } else if isTeamZone {
-                    if teamLoading {
-                        ProgressView("加载球队专区…")
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 24)
-                    }
-                    TeamZoneTabBar(tabs: availableTabs, selected: $activeTab)
-                }
 
-                tabContent
+                    tabContent
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 10)
             }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 10)
+            .splitCardScrollContent()
         }
         .hupuRefreshable { await refreshAll() }
         .background(Theme.appBg)
@@ -248,14 +251,16 @@ struct ZoneDetailView: View {
     @ViewBuilder
     private var forumContent: some View {
         sortBar
-        LazyVGrid(columns: gridColumns, alignment: .leading, spacing: 10) {
-            ForEach(Array(posts.enumerated()), id: \.offset) { idx, post in
-                TabRouteLink(value: PostRoute(tid: post.tid)) {
-                    PostRow(post: post)
-                }
-                .onAppear {
-                    if idx >= posts.count - 3 { Task { await loadMore() } }
-                }
+        SplitCardGrid(
+            items: posts,
+            id: { idx, post in "\(idx)-\(post.tid)" },
+            route: { PostRoute(tid: $0.tid).appRoute }
+        ) { idx, post in
+            TabRouteLink(value: PostRoute(tid: post.tid)) {
+                PostRow(post: post)
+            }
+            .onAppear {
+                if idx >= posts.count - 3 { Task { await loadMore() } }
             }
         }
         if loadingMore {

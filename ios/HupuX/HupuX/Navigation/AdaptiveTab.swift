@@ -55,7 +55,7 @@ nonisolated enum TabLayout: Equatable, Sendable {
 
     /// 顶栏红色背景应延伸到的安全区边缘（有左侧 AppSidebar 时不越过左缘；右侧无分栏时铺到右缘系统侧栏底下）。
     /// Opening and closing the reading pane: the sidebar, the list column and the pane move together, and the
-    /// list's cards move between one and two columns (see `SplitScrollAnchor`) on the same curve.
+    /// list's cards move between one and two columns (see `SplitCardGrid`) on the same curve.
     static func splitAnimation(reduceMotion: Bool) -> Animation {
         reduceMotion ? .easeInOut(duration: 0.2) : .smooth(duration: 0.34)
     }
@@ -84,7 +84,6 @@ extension EnvironmentValues {
     @Entry var tabLayout: TabLayout = .compact
     @Entry var isSplitDetailOpen: Bool = false
     @Entry var ignoresTrailingInsetInListColumn: Bool = false
-    @Entry var isInListColumn: Bool = false
     @Entry var revealTabList: (() -> Void)? = nil
     @Entry var closeSidebarDrawer: (() -> Void)? = nil
 }
@@ -135,7 +134,6 @@ struct AdaptiveTab<ListContent: View, SidebarContent: View>: View {
             }
             // 推进去的专区、话题页各自忽略右缘安全区（见 listColumnInsets）。
             .environment(\.ignoresTrailingInsetInListColumn, detailOpen)
-            .environment(\.isInListColumn, true)
             // 左栏跟着阅读区一起变窄 / 变宽：顶栏标题、右上按钮和专区介绍随宽度移动；帖子卡片是固定宽度
             // （见 TabLayout.cardColumns），只是从两列移到一列的新位置（或反过来），文字不会重排。
             .frame(width: columnWidth)
@@ -157,8 +155,9 @@ struct AdaptiveTab<ListContent: View, SidebarContent: View>: View {
                     HStack(spacing: 0) {
                         Divider()
                         NavigationStack(path: router.detailSubPath(for: tab)) {
-                            // 帖子页第一次构建要占主线程一会儿；先让阅读区底板滑出来，下一帧再放内容。
-                            DeferredFirstFrame {
+                            // 帖子页第一次构建要占主线程一会儿（网页视图），会把列表卡片的移动卡在半路；
+                            // 先让阅读区底板滑进来、卡片排好，再放内容。
+                            DeferredFirstFrame(delay: reduceMotion ? 0.22 : 0.4) {
                                 AppRouteView(route: detailRoot)
                                     .id(detailRoot)
                             }
@@ -192,12 +191,6 @@ struct AdaptiveTab<ListContent: View, SidebarContent: View>: View {
             }
             .onChange(of: layout == .split ? max(0, proxy.size.width - sidebarWidth) : nil, initial: true) { _, width in
                 SplitMetrics.shared.listWidth = width
-            }
-            .onChange(of: reduceMotion, initial: true) { _, value in
-                SplitScrollAnchor.reduceMotion = value
-            }
-            .onChange(of: layout, initial: true) { _, value in
-                SplitScrollAnchor.isSplitLayout = value == .split
             }
             .onChange(of: layout) { old, new in
                 if old == .compact || new == .compact { router.sidebarExpanded = false }
@@ -240,19 +233,21 @@ struct AdaptiveTab<ListContent: View, SidebarContent: View>: View {
 }
 
 /// A plain press look without the press animation. The system plain style fades the pressed card back in
-/// with an animation that also carries the card's move when the tap opens the reading pane, so the card
-/// slid and its text smeared while the list beside the pane went from two columns to one.
+/// with its own animation, which also took over the card's move to its new place when the tap opens the
+/// reading pane. The card must move on the pane's curve (see `SplitCardGrid`), so only the press itself
+/// is kept out of animations.
 private struct RouteCardButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .opacity(configuration.isPressed ? 0.7 : 1)
-            .transaction { $0.animation = nil }
+            .animation(nil, value: configuration.isPressed)
     }
 }
 
-/// Shows `content` from the frame after it first appears, keeping the frame before it free for the
-/// layout around it.
+/// Shows `content` a moment after it first appears, keeping the frames before it free for the
+/// animations around it.
 private struct DeferredFirstFrame<Content: View>: View {
+    var delay: Double = 0.03
     @ViewBuilder var content: () -> Content
     @State private var ready = false
 
@@ -267,7 +262,7 @@ private struct DeferredFirstFrame<Content: View>: View {
         .task {
             guard !ready else { return }
             await Task.yield()
-            try? await Task.sleep(for: .milliseconds(30))
+            try? await Task.sleep(for: .seconds(delay))
             ready = true
         }
     }
@@ -277,7 +272,6 @@ struct TabRouteLink<Route: AppRoutable, Label: View>: View {
     @Environment(AppRouter.self) private var router
     @Environment(\.tabLayout) private var layout
     @Environment(\.isSplitDetailOpen) private var isSplitDetailOpen
-    @Environment(\.isInListColumn) private var isInListColumn
     let value: Route
     /// Off for secondary entry points, such as the carousel, that repeat an item already in the list.
     var highlightsSelection = true
@@ -288,15 +282,6 @@ struct TabRouteLink<Route: AppRoutable, Label: View>: View {
             router.show(value)
         } label: {
             label()
-                // 打开 / 关闭阅读区时，列表靠它找到被点（或高亮）的卡片，让它留在原处（见 SplitScrollAnchor）。
-                .background {
-                    if highlightsSelection {
-                        ListCardMarker(route: value.appRoute).accessibilityHidden(true)
-                    }
-                }
-                .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { minY in
-                    if highlightsSelection { SplitScrollAnchor.cardMoved(value.appRoute, toWindowY: minY) }
-                }
                 .overlay {
                     if isSelected {
                         RoundedRectangle(cornerRadius: 14, style: .continuous)
@@ -305,15 +290,7 @@ struct TabRouteLink<Route: AppRoutable, Label: View>: View {
                 }
         }
         .buttonStyle(RouteCardButtonStyle())
-        // While the reading pane opens or closes, a snapshot of this card moves in its place.
-        .opacity(isHiddenForMove ? 0 : 1)
-        .animation(isHiddenForMove ? nil : .easeOut(duration: 0.15), value: isHiddenForMove)
         .accessibilityAddTraits(isSelected ? .isSelected : [])
-    }
-
-    private var isHiddenForMove: Bool {
-        let anchor = SplitScrollAnchor.shared
-        return isInListColumn && highlightsSelection && anchor.hidesListCards && !anchor.keptCards.contains(value.appRoute)
     }
 
     /// Only the split layout with an open detail pane shows the list and the detail side by side.
@@ -630,304 +607,5 @@ private extension UIViewController {
             current = vc.parent
         }
         return false
-    }
-}
-
-/// Moves the list beside the reading pane to its new layout when the pane opens or closes.
-///
-/// Opening the pane turns the two-column list into one column (closing turns it back). SwiftUI's lazy grid
-/// does not animate a change of column count: every card jumps to its new place. And the card the person
-/// tapped would end up far down (or, closing near the end, past the end of the shorter list, leaving it
-/// blank). So:
-///
-/// 1. Before the change (the router calls `paneWillToggle`), each card on screen is copied into a snapshot
-///    laid over it in the scroll view, and the real cards are hidden (`isHidden`).
-/// 2. Once the list has its new layout, it is scrolled so the tapped (or highlighted) card is where it was,
-///    and each snapshot slides from the card's old place to its new one. The scroll itself is drawn as a
-///    matching animation of the scroll view's content, so on screen the tapped card stays put, the cards
-///    of the other column move diagonally into the single column (or back), and the header above them
-///    slides along.
-/// 3. Then the real cards come back under the snapshots and the snapshots go.
-@MainActor @Observable
-final class SplitScrollAnchor {
-    static let shared = SplitScrollAnchor()
-
-    /// The list column's feed cards are hidden while their snapshots move (cards elsewhere on the page,
-    /// such as a match in the header, are listed in `keptCards`).
-    var hidesListCards = false
-    @ObservationIgnored var keptCards: Set<AppRoute> = []
-
-    @ObservationIgnored static var reduceMotion = false
-    @ObservationIgnored static var isSplitLayout = false
-
-    private struct Moving {
-        let route: AppRoute
-        let view: UIView
-        let oldFrame: CGRect
-    }
-
-    @ObservationIgnored private var anchorRoute: AppRoute?
-    @ObservationIgnored private var anchorWindowY: CGFloat = 0
-    @ObservationIgnored private weak var scrollView: UIScrollView?
-    /// Holds the snapshots above the list (below its navigation bar and the reading pane). It is not the
-    /// scroll view itself, which clips: a card moving into the other column passes beyond its edge while
-    /// the column is still narrow.
-    @ObservationIgnored private var container: UIView?
-    @ObservationIgnored private var moving: [Moving] = []
-    @ObservationIgnored private var moveStarted = false
-    @ObservationIgnored private var opening = false
-    @ObservationIgnored private var generation = 0
-
-    static func paneWillToggle(opening: Bool, route selected: AppRoute?) {
-        shared.prepare(opening: opening, selected: selected)
-    }
-
-    static func cardMoved(_ cardRoute: AppRoute, toWindowY minY: CGFloat) {
-        shared.keepAnchor(cardRoute, minY: minY)
-    }
-
-    private func prepare(opening: Bool, selected: AppRoute?) {
-        finish()
-        guard Self.isSplitLayout else { return }
-        let markers = ListCardMarker.MarkerView.onScreen()
-        // Only the list column's cards (the reading pane may have cards of its own, further right).
-        let listScroll = markers.min { $0.windowFrame.minX < $1.windowFrame.minX }?.verticalScrollView
-        // The feed's cards all have the same width; other cards on the page (a match in the header) stay put.
-        let widths = Dictionary(grouping: markers.filter { $0.verticalScrollView === listScroll }) { ($0.bounds.width * 2).rounded() }
-        let cardWidth = widths.max { $0.value.count < $1.value.count }?.key
-        let onPage = markers.filter { $0.verticalScrollView === listScroll }
-        let inList = onPage.filter { ($0.bounds.width * 2).rounded() == cardWidth }
-        // The selected card if it is on screen; otherwise (closing after scrolling it away) the top card.
-        guard let scroll = listScroll,
-              let anchor = inList.first(where: { $0.route == selected })
-                ?? inList.min(by: { $0.windowFrame.minY < $1.windowFrame.minY }),
-              let route = anchor.route,
-              let nav = scroll.owningViewController?.navigationController, let host = nav.viewIfLoaded
-        else { return }
-
-        generation += 1
-        self.opening = opening
-        anchorRoute = route
-        anchorWindowY = anchor.windowFrame.minY
-        scrollView = scroll
-        moveStarted = false
-        let container = UIView(frame: host.bounds)
-        container.isUserInteractionEnabled = false
-        container.clipsToBounds = false
-        if nav.navigationBar.superview === host {
-            host.insertSubview(container, belowSubview: nav.navigationBar)
-        } else {
-            host.addSubview(container)
-        }
-        self.container = container
-        moving = inList.compactMap { marker in
-            guard let route = marker.route else { return nil }
-            let frame = marker.convert(marker.bounds, to: scroll)
-            guard let copy = scroll.resizableSnapshotView(from: frame, afterScreenUpdates: false, withCapInsets: .zero) else { return nil }
-            copy.frame = scroll.convert(frame, to: container)
-            copy.isUserInteractionEnabled = false
-            if opening && route == self.anchorRoute {
-                // The tapped card is highlighted from the start, not only once the post has loaded.
-                let ring = CAShapeLayer()
-                ring.path = UIBezierPath(roundedRect: CGRect(origin: .zero, size: frame.size).insetBy(dx: 1, dy: 1), cornerRadius: 13).cgPath
-                ring.fillColor = nil
-                ring.strokeColor = UIColor(Theme.red).cgColor
-                ring.lineWidth = 2
-                copy.layer.addSublayer(ring)
-            }
-            container.addSubview(copy)
-            return Moving(route: route, view: copy, oldFrame: frame)
-        }
-        keptCards = Set(onPage.compactMap(\.route)).subtracting(moving.map(\.route))
-        hidesListCards = true
-
-        // The new layout is drawn in the update that this change starts (building the reading pane can
-        // hold that frame up for a moment); the move starts right after.
-        let current = generation
-        DispatchQueue.main.async { [self] in
-            if generation == current { startMove() }
-        }
-        // Whatever happens, the real cards come back.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [self] in
-            if generation == current { finish() }
-        }
-    }
-
-    private func startMove() {
-        guard let scroll = scrollView, scroll.window != nil else { return finish() }
-        moveStarted = true
-        let startTime = CACurrentMediaTime()
-
-        // Keep the anchor card where it was. In one column it is often below the part of the list that is
-        // laid out (it was in the right column, and every card above it now takes a row of its own); its
-        // place then follows from the cards above it, whose heights do not change.
-        let oldOffset = scroll.contentOffset.y
-        if let frame = newFrames(in: scroll)[anchorRoute!] {
-            let windowY = scroll.convert(CGPoint(x: 0, y: frame.minY), to: nil).y
-            scroll.contentOffset.y = clampedOffset(scroll, oldOffset + windowY - anchorWindowY)
-            scroll.layoutIfNeeded()
-            // Now that part of the list is laid out, the exact place.
-            if let exact = newFrames(in: scroll, predicting: false)[anchorRoute!] {
-                let windowY = scroll.convert(CGPoint(x: 0, y: exact.minY), to: nil).y
-                scroll.contentOffset.y = clampedOffset(scroll, scroll.contentOffset.y + windowY - anchorWindowY)
-                scroll.layoutIfNeeded()
-            }
-        }
-        let scrolled = scroll.contentOffset.y - oldOffset
-        if abs(scrolled) > 0.5 {
-            animate(scroll.layer, "sublayerTransform.translation.y", from: scrolled, to: 0, start: startTime)
-        }
-
-        // Each snapshot goes to its card's new place; cards that left the screen fade where they were.
-        let targets = newFrames(in: scroll)
-        for item in moving {
-            if let container, let frame = targets[item.route].map({ scroll.convert($0, to: container) }) {
-                let from = item.view.center
-                item.view.center = CGPoint(x: frame.midX, y: frame.midY)
-                animate(item.view.layer, "position", from: from, to: item.view.center, start: startTime)
-            } else {
-                UIView.animate(withDuration: 0.18) { item.view.alpha = 0 }
-            }
-        }
-
-        let current = generation
-        DispatchQueue.main.asyncAfter(deadline: .now() + (Self.reduceMotion ? 0.22 : 0.36)) { [self] in
-            if generation == current { finish() }
-        }
-    }
-
-    /// Where the moving cards are in the new layout (in the scroll view's content). Cards that are not laid
-    /// out yet are placed below the card before them when the list became one column.
-    private func newFrames(in scroll: UIScrollView, predicting: Bool = true) -> [AppRoute: CGRect] {
-        let oldFrames = Dictionary(moving.map { ($0.route, $0.oldFrame) }, uniquingKeysWith: { first, _ in first })
-        var frames: [AppRoute: CGRect] = [:]
-        for marker in ListCardMarker.MarkerView.all.allObjects where marker.window != nil && marker.verticalScrollView === scroll {
-            guard let route = marker.route else { continue }
-            let frame = marker.convert(marker.bounds, to: scroll)
-            // The grid can keep a card's old cell around for a moment; the one that moved is the new one.
-            if let existing = frames[route], existing != oldFrames[route], frame == oldFrames[route] { continue }
-            frames[route] = frame
-        }
-        // While the column widens, the scroll view still has its old width for a frame and SwiftUI centres the
-        // wider content in it; line the cards up by the leading column again.
-        if let newLeading = frames.values.map(\.minX).min(), let oldLeading = moving.map(\.oldFrame.minX).min(),
-           abs(newLeading - oldLeading) > 0.5 {
-            let shift = oldLeading - newLeading
-            frames = frames.mapValues { $0.offsetBy(dx: shift, dy: 0) }
-        }
-        guard predicting, opening else { return frames }
-        let ordered = moving.sorted {
-            abs($0.oldFrame.minY - $1.oldFrame.minY) > 1 ? $0.oldFrame.minY < $1.oldFrame.minY : $0.oldFrame.minX < $1.oldFrame.minX
-        }
-        var previous: CGRect?
-        for item in ordered {
-            if let known = frames[item.route] {
-                previous = known
-            } else if let above = previous {
-                let frame = CGRect(x: above.minX, y: above.maxY + TabLayout.feedSpacing, width: item.oldFrame.width, height: item.oldFrame.height)
-                frames[item.route] = frame
-                previous = frame
-            }
-        }
-        return frames
-    }
-
-    /// The list settles over a few more passes (SwiftUI may re-apply its own scroll position when the
-    /// content size estimate changes); keep the anchor card in place until the move is over.
-    private func keepAnchor(_ route: AppRoute, minY: CGFloat) {
-        guard moveStarted, route == anchorRoute, let scroll = scrollView, scroll.window != nil else { return }
-        let delta = minY - anchorWindowY
-        guard abs(delta) > 0.5 else { return }
-        let old = scroll.contentOffset.y
-        scroll.contentOffset.y = clampedOffset(scroll, old + delta)
-        container?.bounds.origin.y += scroll.contentOffset.y - old
-    }
-
-    private func finish() {
-        generation += 1
-        anchorRoute = nil
-        moveStarted = false
-        if hidesListCards { hidesListCards = false }
-        moving = []
-        guard let leftover = container else { return }
-        container = nil
-        // The real cards fade back in under the snapshots (cards that just came on screen have none);
-        // the snapshots go once they are there.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.18) {
-            leftover.removeFromSuperview()
-        }
-    }
-
-    private func clampedOffset(_ scroll: UIScrollView, _ y: CGFloat) -> CGFloat {
-        let top = -scroll.adjustedContentInset.top
-        let bottom = max(top, scroll.contentSize.height - scroll.bounds.height + scroll.adjustedContentInset.bottom)
-        return min(max(y, top), bottom)
-    }
-
-    private func animate(_ layer: CALayer, _ keyPath: String, from: Any, to: Any, start: CFTimeInterval) {
-        let animation: CABasicAnimation
-        if Self.reduceMotion {
-            animation = CABasicAnimation(keyPath: keyPath)
-            animation.duration = 0.2
-            animation.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
-        } else {
-            // The same curve as TabLayout.splitAnimation (.smooth(duration: 0.34)).
-            let spring = CASpringAnimation(perceptualDuration: 0.34, bounce: 0)
-            spring.keyPath = keyPath
-            spring.duration = spring.settlingDuration
-            animation = spring
-        }
-        if keyPath.hasPrefix("sublayerTransform") {
-            animation.isAdditive = true
-        }
-        animation.fromValue = from
-        animation.toValue = to
-        animation.fillMode = .backwards
-        animation.beginTime = layer.convertTime(start, from: nil)
-        layer.add(animation, forKey: "split." + keyPath)
-    }
-}
-
-/// Fills a list card that can open the reading pane, so `SplitScrollAnchor` can find the card on screen.
-struct ListCardMarker: UIViewRepresentable {
-    let route: AppRoute
-
-    func makeUIView(context: Context) -> MarkerView {
-        let view = MarkerView()
-        view.isUserInteractionEnabled = false
-        view.route = route
-        MarkerView.all.add(view)
-        return view
-    }
-
-    func updateUIView(_ view: MarkerView, context: Context) {
-        view.route = route
-    }
-
-    final class MarkerView: UIView {
-        static let all = NSHashTable<MarkerView>.weakObjects()
-        var route: AppRoute?
-
-        var windowFrame: CGRect { convert(bounds, to: nil) }
-
-        /// Markers of cards at least partly visible in their list.
-        static func onScreen() -> [MarkerView] {
-            all.allObjects.filter { marker in
-                guard marker.window != nil, marker.route != nil, let scroll = marker.verticalScrollView else { return false }
-                let visible = scroll.convert(scroll.bounds, to: nil)
-                return marker.windowFrame.intersects(visible)
-            }
-        }
-
-        var verticalScrollView: UIScrollView? {
-            var current = superview
-            while let candidate = current {
-                if let scroll = candidate as? UIScrollView, scroll.contentSize.width <= scroll.bounds.width + 1 {
-                    return scroll
-                }
-                current = candidate.superview
-            }
-            return nil
-        }
     }
 }

@@ -130,30 +130,52 @@ struct ScoreView: View {
 
     private func scheduleList(_ schedule: MatchSchedule, columns: [GridItem]) -> some View {
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: 10) {
-                ForEach(schedule.days, id: \.date) { day in
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text(day.label.isEmpty ? day.date : day.label)
-                            .font(Theme.font(13, weight: .bold))
-                            .foregroundStyle(day.isToday ? Theme.red : Theme.textSecondary)
-                            .padding(.horizontal, 20).padding(.top, 6)
-                        LazyVGrid(columns: columns, alignment: .leading, spacing: 8) {
-                            ForEach(day.matches, id: \.matchId) { match in
-                                TabRouteLink(value: ScoreRoute.match(MatchRoutePayload(match: match))) {
-                                    MatchCard(match: match)
-                                }
-                            }
-                        }
+            // 日期标题各占一整行，比赛卡片在它下面排两列（打开比赛时排成一列，见 SplitCardGrid）。
+            SplitCardGrid(
+                items: schedule.days.flatMap { day in [ScheduleEntry.day(day)] + day.matches.map(ScheduleEntry.match) },
+                id: { _, entry in entry.id },
+                spacing: 8,
+                inset: 0,
+                route: { entry in
+                    if case .match(let match) = entry { ScoreRoute.match(MatchRoutePayload(match: match)).appRoute } else { nil }
+                },
+                spansRow: { entry in
+                    if case .day = entry { true } else { false }
+                },
+                scrollTo: schedulePosition
+            ) { _, entry in
+                switch entry {
+                case .day(let day):
+                    Text(day.label.isEmpty ? day.date : day.label)
+                        .font(Theme.font(13, weight: .bold))
+                        .foregroundStyle(day.isToday ? Theme.red : Theme.textSecondary)
+                        .padding(.horizontal, 20).padding(.top, 6)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                case .match(let match):
+                    TabRouteLink(value: ScoreRoute.match(MatchRoutePayload(match: match))) {
+                        MatchCard(match: match)
                     }
-                    .id(day.date)
                 }
             }
-            .scrollTargetLayout()
             .padding(.vertical, 12)
+            .splitCardScrollContent()
         }
         .scrollPosition(id: $schedulePosition, anchor: .top)
         .hupuRefreshable { await load(tag) }
         .id(tag)
+    }
+
+    private enum ScheduleEntry {
+        case day(MatchDay)
+        case match(MatchItem)
+
+        /// A day is its date (what `schedulePosition` holds); a match is its id.
+        var id: String {
+            switch self {
+            case .day(let day): day.date
+            case .match(let match): "match-" + match.matchId
+            }
+        }
     }
 
     /// 虎扑给的锚点那场比赛所在的日期；没给时退回第一个「今天」

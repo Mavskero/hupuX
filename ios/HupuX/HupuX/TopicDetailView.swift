@@ -21,19 +21,24 @@ struct TopicDetailView: View {
 
     var body: some View {
         ScrollView {
-            LazyVGrid(columns: layout.cardColumns(detailOpen: isSplitDetailOpen), alignment: .leading, spacing: 10) {
-                ForEach(Array(posts.enumerated()), id: \.offset) { idx, post in
+            VStack {
+                SplitCardGrid(
+                    items: posts,
+                    id: { idx, post in "\(idx)-\(post.tid)" },
+                    route: { PostRoute(tid: $0.tid).appRoute }
+                ) { idx, post in
                     TabRouteLink(value: PostRoute(tid: post.tid)) {
                         PostRow(post: post)
                     }
                     .onAppear { if idx == posts.count - 3 { Task { await loadMore() } } }
                 }
-            }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 10)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 10)
 
-            if loadingMore { ProgressView().padding() }
-            else if loading && posts.isEmpty { ProgressView().padding(.top, 40) }
+                if loadingMore { ProgressView().padding() }
+                else if loading && posts.isEmpty { ProgressView().padding(.top, 40) }
+            }
+            .splitCardScrollContent()
         }
         .hupuRefreshable { await loadInitial() }
         .background(Theme.appBg)

@@ -773,47 +773,52 @@ private struct HomeChannelPage: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
             ScrollView {
-                LazyVStack(spacing: 0) {
-                    // 顶部专属联赛比分（一行一场）+ 快捷入口（赛程 / 主队 / 数据）
-                    if !matchBundle.featured.isEmpty || hasShortcuts {
-                        VStack(spacing: 0) {
-                            if !matchBundle.featured.isEmpty {
-                                HomeMatchCardSection(
-                                    channel: channel,
-                                    bundle: matchBundle,
-                                    onOpenSchedule: onOpenSchedule
-                                )
-                            }
-                            if hasShortcuts {
+                VStack {
+                    LazyVStack(spacing: 0) {
+                        // 顶部专属联赛比分（一行一场）+ 快捷入口（赛程 / 主队 / 数据）
+                        if !matchBundle.featured.isEmpty || hasShortcuts {
+                            VStack(spacing: 0) {
                                 if !matchBundle.featured.isEmpty {
-                                    Divider().opacity(0.35).padding(.horizontal, 16)
+                                    HomeMatchCardSection(
+                                        channel: channel,
+                                        bundle: matchBundle,
+                                        onOpenSchedule: onOpenSchedule
+                                    )
                                 }
-                                HomeShortcutRow(
-                                    channel: channel,
-                                    onOpenSchedule: onOpenSchedule,
-                                    onOpenStats: onOpenStats,
-                                    onOpenZone: onOpenZone,
-                                    onPickFavoriteTeam: onPickFavoriteTeam
-                                )
+                                if hasShortcuts {
+                                    if !matchBundle.featured.isEmpty {
+                                        Divider().opacity(0.35).padding(.horizontal, 16)
+                                    }
+                                    HomeShortcutRow(
+                                        channel: channel,
+                                        onOpenSchedule: onOpenSchedule,
+                                        onOpenStats: onOpenStats,
+                                        onOpenZone: onOpenZone,
+                                        onPickFavoriteTeam: onPickFavoriteTeam
+                                    )
+                                }
                             }
+                            .clipShape(RoundedRectangle(cornerRadius: isWideUnsplit ? 14 : 0, style: .continuous))
+                            .padding(.horizontal, isWideUnsplit ? feedInset : 0)
+                            .padding(.top, isWideUnsplit ? 10 : 0)
+                            // 比分卡随左栏变宽变窄时直接到位，不做尺寸动画（文字会挤成一团）。
+                            .animation(nil, value: isSplitDetailOpen)
+
+                            Color.clear.frame(height: isWideUnsplit ? 10 : 8)
                         }
-                        .clipShape(RoundedRectangle(cornerRadius: isWideUnsplit ? 14 : 0, style: .continuous))
-                        .padding(.horizontal, isWideUnsplit ? feedInset : 0)
-                        .padding(.top, isWideUnsplit ? 10 : 0)
-                        // 比分卡随左栏变宽变窄时直接到位，不做尺寸动画（文字会挤成一团）。
-                        .animation(nil, value: isSplitDetailOpen)
 
-                        Color.clear.frame(height: isWideUnsplit ? 10 : 8)
-                    }
-
-                    // 资讯流
-                    if state.loading && state.items.isEmpty {
-                        ProgressView()
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 36)
-                    } else if isWideUnsplit {
-                        LazyVGrid(columns: columns, alignment: .leading, spacing: 10) {
-                            ForEach(Array(state.items.enumerated()), id: \.element.id) { idx, item in
+                        // 资讯流
+                        if state.loading && state.items.isEmpty {
+                            ProgressView()
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 36)
+                        } else if isWideUnsplit {
+                            SplitCardGrid(
+                                items: state.items,
+                                id: { _, item in item.id },
+                                route: { PostRoute(tid: $0.tid).appRoute },
+                                scrollTo: store.scrollAnchors[channel]
+                            ) { idx, item in
                                 TabRouteLink(value: PostRoute(tid: item.tid)) {
                                     HomeNewsRow(item: item, cardStyle: true)
                                 }
@@ -823,51 +828,51 @@ private struct HomeChannelPage: View {
                                     }
                                 }
                             }
-                        }
-                        .scrollTargetLayout()
-                        .padding(.horizontal, feedInset)
-                    } else {
-                        LazyVStack(spacing: 0) {
-                            ForEach(Array(state.items.enumerated()), id: \.element.id) { idx, item in
-                                if idx > 0 {
-                                    Divider()
-                                        .opacity(0.4)
-                                        .padding(.horizontal, 16)
-                                        .background(Theme.cardBg)
-                                }
-                                TabRouteLink(value: PostRoute(tid: item.tid)) {
-                                    HomeNewsRow(item: item, cardStyle: false)
-                                }
-                                .onAppear {
-                                    if state.hasMore && idx >= state.items.count - 4 {
-                                        Task { await store.loadNewsChannel(channel, reset: false) }
+                            .padding(.horizontal, feedInset)
+                        } else {
+                            LazyVStack(spacing: 0) {
+                                ForEach(Array(state.items.enumerated()), id: \.element.id) { idx, item in
+                                    if idx > 0 {
+                                        Divider()
+                                            .opacity(0.4)
+                                            .padding(.horizontal, 16)
+                                            .background(Theme.cardBg)
+                                    }
+                                    TabRouteLink(value: PostRoute(tid: item.tid)) {
+                                        HomeNewsRow(item: item, cardStyle: false)
+                                    }
+                                    .onAppear {
+                                        if state.hasMore && idx >= state.items.count - 4 {
+                                            Task { await store.loadNewsChannel(channel, reset: false) }
+                                        }
                                     }
                                 }
                             }
+                            .scrollTargetLayout()
+                            .background(Theme.cardBg)
                         }
-                        .scrollTargetLayout()
-                        .background(Theme.cardBg)
-                    }
 
-                    // 底部翻页状态
-                    if state.loadingMore {
-                        HStack(spacing: 8) {
-                            ProgressView()
-                            Text("加载更多内容…")
-                                .font(Theme.font(12))
-                                .foregroundStyle(Theme.textTertiary)
-                        }
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 16)
-                    } else if !state.items.isEmpty && !state.hasMore {
-                        Text("已经到底啦，下拉刷新看最新")
-                            .font(Theme.font(12))
-                            .foregroundStyle(Theme.textTertiary)
+                        // 底部翻页状态
+                        if state.loadingMore {
+                            HStack(spacing: 8) {
+                                ProgressView()
+                                Text("加载更多内容…")
+                                    .font(Theme.font(12))
+                                    .foregroundStyle(Theme.textTertiary)
+                            }
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 16)
+                        } else if !state.items.isEmpty && !state.hasMore {
+                            Text("已经到底啦，下拉刷新看最新")
+                                .font(Theme.font(12))
+                                .foregroundStyle(Theme.textTertiary)
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 16)
+                        }
                     }
+                    .padding(.bottom, 12)
                 }
-                .padding(.bottom, 12)
+                .splitCardScrollContent()
             }
             .scrollPosition(id: store.anchorBinding(channel))
             .hupuRefreshable {
@@ -903,19 +908,24 @@ private struct HomeChannelPage: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
             ScrollView {
-                if let notice = store.recommendNotice {
-                    Text(notice)
-                        .font(Theme.font(12, weight: .semibold))
-                        .foregroundStyle(Theme.red)
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 6)
-                        .background(Theme.red.opacity(0.1), in: Capsule())
-                        .padding(.top, 10)
-                        .transition(.move(edge: .top).combined(with: .opacity))
-                }
+                VStack {
+                    if let notice = store.recommendNotice {
+                        Text(notice)
+                            .font(Theme.font(12, weight: .semibold))
+                            .foregroundStyle(Theme.red)
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 6)
+                            .background(Theme.red.opacity(0.1), in: Capsule())
+                            .padding(.top, 10)
+                            .transition(.move(edge: .top).combined(with: .opacity))
+                    }
 
-                LazyVGrid(columns: columns, alignment: .leading, spacing: 10) {
-                    ForEach(Array(store.recommendPosts.enumerated()), id: \.element.tid) { idx, post in
+                    SplitCardGrid(
+                        items: store.recommendPosts,
+                        id: { _, post in post.tid },
+                        route: { PostRoute(tid: $0.tid).appRoute },
+                        scrollTo: store.scrollAnchors[channel]
+                    ) { idx, post in
                         TabRouteLink(value: PostRoute(tid: post.tid)) {
                             PostRow(post: post)
                         }
@@ -925,41 +935,41 @@ private struct HomeChannelPage: View {
                             }
                         }
                     }
-                }
-                .scrollTargetLayout()
-                .padding(.horizontal, feedInset)
-                .padding(.top, 10)
+                    .padding(.horizontal, feedInset)
+                    .padding(.top, 10)
 
-                if store.recommendLoadingMore {
-                    HStack(spacing: 8) {
-                        ProgressView()
-                        Text("正在为你推荐更多内容…")
-                            .font(Theme.font(12))
-                            .foregroundStyle(Theme.textTertiary)
-                    }
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 16)
-                } else if store.recommendHasMore && !store.recommendPosts.isEmpty {
-                    Button {
-                        Task { await store.loadMoreRecommend() }
-                    } label: {
-                        Text("加载更多推荐")
-                            .font(Theme.font(13, weight: .medium))
-                            .foregroundStyle(Theme.textSecondary)
-                            .padding(.horizontal, 18)
-                            .padding(.vertical, 8)
-                            .background(Theme.cardBg, in: Capsule())
-                    }
-                    .buttonStyle(.plain)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 14)
-                } else if !store.recommendPosts.isEmpty {
-                    Text("暂时没有更多推荐了，下拉换一批")
-                        .font(Theme.font(12))
-                        .foregroundStyle(Theme.textTertiary)
+                    if store.recommendLoadingMore {
+                        HStack(spacing: 8) {
+                            ProgressView()
+                            Text("正在为你推荐更多内容…")
+                                .font(Theme.font(12))
+                                .foregroundStyle(Theme.textTertiary)
+                        }
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 16)
+                    } else if store.recommendHasMore && !store.recommendPosts.isEmpty {
+                        Button {
+                            Task { await store.loadMoreRecommend() }
+                        } label: {
+                            Text("加载更多推荐")
+                                .font(Theme.font(13, weight: .medium))
+                                .foregroundStyle(Theme.textSecondary)
+                                .padding(.horizontal, 18)
+                                .padding(.vertical, 8)
+                                .background(Theme.cardBg, in: Capsule())
+                        }
+                        .buttonStyle(.plain)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 14)
+                    } else if !store.recommendPosts.isEmpty {
+                        Text("暂时没有更多推荐了，下拉换一批")
+                            .font(Theme.font(12))
+                            .foregroundStyle(Theme.textTertiary)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 16)
+                    }
                 }
+                .splitCardScrollContent()
             }
             .scrollPosition(id: store.anchorBinding(channel))
             .hupuRefreshable {
@@ -990,16 +1000,22 @@ private struct HomeChannelPage: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
             ScrollView {
-                LazyVGrid(columns: columns, alignment: .leading, spacing: 8) {
-                    ForEach(store.hotItems, id: \.tagId) { item in
+                VStack {
+                    SplitCardGrid(
+                        items: store.hotItems,
+                        id: { _, item in item.tagId },
+                        spacing: 8,
+                        route: { TopicRoute(tagId: $0.tagId, name: $0.tagName).appRoute },
+                        scrollTo: store.hotAnchor
+                    ) { _, item in
                         TabRouteLink(value: TopicRoute(tagId: item.tagId, name: item.tagName)) {
                             hotRow(item)
                         }
                     }
+                    .padding(.horizontal, feedInset)
+                    .padding(.vertical, 10)
                 }
-                .scrollTargetLayout()
-                .padding(.horizontal, feedInset)
-                .padding(.vertical, 10)
+                .splitCardScrollContent()
             }
             .scrollPosition(id: store.hotAnchorBinding)
             .hupuRefreshable { await store.refreshToTop(.hot) { await store.loadHot() } }
@@ -1070,8 +1086,13 @@ private struct HomeChannelPage: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
             ScrollView {
-                LazyVGrid(columns: columns, alignment: .leading, spacing: 10) {
-                    ForEach(Array(state.posts.enumerated()), id: \.element.tid) { idx, post in
+                VStack {
+                    SplitCardGrid(
+                        items: state.posts,
+                        id: { _, post in post.tid },
+                        route: { PostRoute(tid: $0.tid).appRoute },
+                        scrollTo: store.scrollAnchors[channel]
+                    ) { idx, post in
                         TabRouteLink(value: PostRoute(tid: post.tid)) {
                             PostRow(post: post)
                         }
@@ -1081,14 +1102,14 @@ private struct HomeChannelPage: View {
                             }
                         }
                     }
-                }
-                .scrollTargetLayout()
-                .padding(.horizontal, feedInset)
-                .padding(.vertical, 10)
+                    .padding(.horizontal, feedInset)
+                    .padding(.vertical, 10)
 
-                if state.loadingMore {
-                    ProgressView().padding()
+                    if state.loadingMore {
+                        ProgressView().padding()
+                    }
                 }
+                .splitCardScrollContent()
             }
             .scrollPosition(id: store.anchorBinding(channel))
             .hupuRefreshable {
