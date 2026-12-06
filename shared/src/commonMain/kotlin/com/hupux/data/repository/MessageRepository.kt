@@ -6,6 +6,7 @@ import com.hupux.data.scraper.HupuDesktopScraper
 import kotlinx.coroutines.withContext
 
 class MessageRepository(private val scraper: HupuDesktopScraper) {
+    @Throws(Exception::class)
     suspend fun fetchMessages(tabKey: Int, pageStr: String? = null): MessagePage =
         withContext(ioDispatcher) { scraper.fetchMessages(tabKey, pageStr) }
 }

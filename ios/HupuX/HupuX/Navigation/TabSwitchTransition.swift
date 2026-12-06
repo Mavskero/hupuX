@@ -1,3 +1,4 @@
+import SwiftUI
 import UIKit
 
 /// The move between tabs: a vertical push that follows the tab buttons.
@@ -40,7 +41,7 @@ enum TabSwitchTransition {
 
         let oldIndex = order.firstIndex(of: old) ?? 0
         let newIndex = order.firstIndex(of: new) ?? 0
-        let distance = min(110, max(48, container.bounds.height * 0.12))
+        let distance = shiftDistance(for: container)
         animateWhenSwapped(tabs: tabs, newIndex: newIndex, snapshot: snapshot,
                            shift: newIndex > oldIndex ? distance : -distance,
                            reduceMotion: reduceMotion, triesLeft: 30)
@@ -73,7 +74,12 @@ enum TabSwitchTransition {
         }
 
         snapshot.superview?.bringSubviewToFront(snapshot)
+        animateSwap(snapshot: snapshot, incoming: newView, shift: shift, reduceMotion: reduceMotion)
+    }
 
+    /// Moves `incoming` into place along the vertical axis while `snapshot` (the old page) leaves.
+    /// A positive `shift` brings the new page up from below; a negative one drops it from above.
+    static func animateSwap(snapshot: UIView, incoming newView: UIView, shift: CGFloat, reduceMotion: Bool) {
         if reduceMotion {
             UIView.animate(withDuration: 0.2, delay: 0, options: [.curveEaseInOut, .allowUserInteraction]) {
                 snapshot.alpha = 0
@@ -115,6 +121,10 @@ enum TabSwitchTransition {
         }
     }
 
+    static func shiftDistance(for view: UIView) -> CGFloat {
+        min(110, max(48, view.bounds.height * 0.12))
+    }
+
     /// The view that holds the tab pages (below the tab bar's own container).
     private static func pageContainer(of tabs: UITabBarController) -> UIView? {
         guard let page = tabs.selectedViewController?.viewIfLoaded else { return nil }
@@ -136,5 +146,98 @@ enum TabSwitchTransition {
             if let found = find(in: child) { return found }
         }
         return find(in: controller.presentedViewController)
+    }
+}
+
+/// Switching the zone in the 发现 sidebar: the list column pushes up or pulls down like the tab buttons,
+/// following the order of the rows (全部专区 on top, then the pinned zones).
+@MainActor
+enum ZoneColumnTransition {
+    private static var columns: [AppTab: WeakNavigation] = [:]
+    private static weak var activeSnapshot: UIView?
+
+    private final class WeakNavigation {
+        weak var controller: UINavigationController?
+        init(_ controller: UINavigationController) { self.controller = controller }
+    }
+
+    /// The list column's navigation controller, reported by its root page.
+    static func register(_ navigation: UINavigationController, for tab: AppTab) {
+        if columns[tab]?.controller !== navigation {
+            columns[tab] = WeakNavigation(navigation)
+        }
+    }
+
+    /// Runs `change` (which replaces the page in the list column) with a vertical move from row
+    /// `from` to row `to` of the sidebar.
+    static func perform(tab: AppTab, from: Double, to: Double, reduceMotion: Bool, change: () -> Void) {
+        guard from != to,
+              let navigation = columns[tab]?.controller,
+              let column = navigation.view,
+              column.window != nil,
+              let container = column.superview,
+              let snapshot = column.snapshotView(afterScreenUpdates: false)
+        else {
+            change()
+            return
+        }
+
+        activeSnapshot?.removeFromSuperview()
+        snapshot.frame = column.frame
+        snapshot.isUserInteractionEnabled = false
+        container.insertSubview(snapshot, aboveSubview: column)
+        activeSnapshot = snapshot
+
+        let oldTop = navigation.topViewController
+        let oldCount = navigation.viewControllers.count
+
+        // The page changes in place; the move is all in the animation below.
+        var transaction = Transaction()
+        transaction.disablesAnimations = true
+        withTransaction(transaction) { change() }
+
+        let distance = TabSwitchTransition.shiftDistance(for: column)
+        animateWhenSwapped(
+            navigation: navigation, oldTop: oldTop, oldCount: oldCount, snapshot: snapshot,
+            shift: to > from ? distance : -distance, reduceMotion: reduceMotion, triesLeft: 60
+        )
+    }
+
+    /// The old page stays on top as a snapshot until the column shows the new one (building a zone page
+    /// can take a moment); only then do the two move, so the move is never spent on a blank column.
+    private static func animateWhenSwapped(
+        navigation: UINavigationController,
+        oldTop: UIViewController?,
+        oldCount: Int,
+        snapshot: UIView,
+        shift: CGFloat,
+        reduceMotion: Bool,
+        triesLeft: Int
+    ) {
+        guard snapshot.superview != nil else { return }
+        // Going from one zone to another, SwiftUI keeps the same page controller and only swaps what it
+        // shows, so there is no new controller to wait for: a few turns of the run loop are enough (a slow
+        // page holds the main thread anyway, and the turns only come after it is built).
+        let swapped = navigation.topViewController !== oldTop
+            || navigation.viewControllers.count != oldCount
+            || triesLeft <= 57
+        if !swapped || navigation.transitionCoordinator != nil || navigation.topViewController?.viewIfLoaded?.window == nil {
+            guard triesLeft > 0 else {
+                snapshot.removeFromSuperview()
+                return
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.016) {
+                animateWhenSwapped(navigation: navigation, oldTop: oldTop, oldCount: oldCount, snapshot: snapshot,
+                                   shift: shift, reduceMotion: reduceMotion, triesLeft: triesLeft - 1)
+            }
+            return
+        }
+        // One more turn so SwiftUI has laid out the new page before it shows.
+        DispatchQueue.main.async {
+            guard snapshot.superview != nil, let column = navigation.view else { return }
+            column.layoutIfNeeded()
+            snapshot.superview?.bringSubviewToFront(snapshot)
+            TabSwitchTransition.animateSwap(snapshot: snapshot, incoming: column, shift: shift, reduceMotion: reduceMotion)
+        }
     }
 }

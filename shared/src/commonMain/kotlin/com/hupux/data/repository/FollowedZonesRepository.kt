@@ -26,14 +26,17 @@ class FollowedZonesRepository(private val db: HupuDatabase) {
             .map { list -> list.map { it.toInt() }.toSet() }
 
     /** 一次性快照（供 iOS/Swift 端读取，避免消费 Kotlin Flow）。 */
+    @Throws(Exception::class)
     suspend fun getAllOnce(): List<FollowedZoneEntity> = withContext(ioDispatcher) {
         db.followedZonesQueries.selectAll().executeAsList().map { it.toEntity() }
     }
 
+    @Throws(Exception::class)
     suspend fun isFollowed(topicId: Int): Boolean = withContext(ioDispatcher) {
         db.followedZonesQueries.isFollowed(topicId.toLong()).executeAsOne()
     }
 
+    @Throws(Exception::class)
     suspend fun toggle(zone: Zone) {
         if (isFollowed(zone.topicId)) {
             withContext(ioDispatcher) {

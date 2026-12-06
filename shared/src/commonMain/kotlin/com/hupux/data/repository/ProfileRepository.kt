@@ -14,21 +14,25 @@ class ProfileRepository(
 ) {
     fun isLoggedIn(): Boolean = cookieStorage.isLoggedIn
 
+    @Throws(Exception::class)
     suspend fun fetchProfile(): UserProfile = withContext(ioDispatcher) {
         val uid = cookieStorage.extractUid() ?: error("未登录")
         scraper.fetchUserProfile(uid)
     }
 
+    @Throws(Exception::class)
     suspend fun fetchFollowedZones(): List<Zone> = withContext(ioDispatcher) {
         val uid = cookieStorage.extractUid() ?: error("未登录")
         scraper.fetchFollowedZones(uid)
     }
 
+    @Throws(Exception::class)
     suspend fun fetchFavoriteList(maxTime: Long = 0): UserThreadPage = withContext(ioDispatcher) {
         val uid = cookieStorage.extractUid() ?: error("未登录")
         scraper.fetchFavoriteList(uid, maxTime)
     }
 
+    @Throws(Exception::class)
     suspend fun fetchUnreadMessageCount(): Int = withContext(ioDispatcher) {
         scraper.fetchUnreadMessageCount()
     }

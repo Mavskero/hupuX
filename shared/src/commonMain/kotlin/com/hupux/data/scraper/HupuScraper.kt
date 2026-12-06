@@ -58,6 +58,7 @@ class HupuScraper(private val client: HttpClient) {
             ?: error("props.pageProps not found")
     }
 
+    @Throws(Exception::class)
     suspend fun fetchHome(): List<Post> {
         val html = fetch(BASE_URL)
         val pp = parseNextData(html)
@@ -90,6 +91,7 @@ class HupuScraper(private val client: HttpClient) {
      * @param cookie   可选登录态 Cookie，登录后可叠加账号个性化推荐
      * @param batches  连续拉取的批次数（每批约 7 条；首次加载建议 3 批，翻页/刷新建议 2 批）
      */
+    @Throws(Exception::class)
     suspend fun fetchMobileRecommend(
         clientId: String,
         cookie: String = "",
@@ -261,6 +263,7 @@ class HupuScraper(private val client: HttpClient) {
         }
     }
 
+    @Throws(Exception::class)
     suspend fun fetchZoneList(): List<ZoneCategory> {
         val html = fetch("$BASE_URL/zone")
         val pp = parseNextData(html)
@@ -287,6 +290,7 @@ class HupuScraper(private val client: HttpClient) {
         }
     }
 
+    @Throws(Exception::class)
     suspend fun fetchZone(topicId: Int, cursor: String? = null): ZonePage {
         // cursor format: null = initial load; "page|rawCursor" for subsequent pages
         if (cursor != null) {
@@ -329,6 +333,7 @@ class HupuScraper(private val client: HttpClient) {
      * 页码从 1 开始；nextCursor 为下一页页码，没有更多时为 null。
      * 桌面版没有推荐数，只有亮数（lights），所以 recommendNum 留 0、lights 填亮数。
      */
+    @Throws(Exception::class)
     suspend fun fetchZoneByPostTime(topicId: Int, page: Int = 1): ZonePage {
         val emptyDetail = ZoneDetail(topicId, "", "", "", "", "", "#EA0E20")
         val suffix = if (page > 1) "-$page" else ""
@@ -373,6 +378,7 @@ class HupuScraper(private val client: HttpClient) {
             )
         }
 
+    @Throws(Exception::class)
     suspend fun fetchPost(tid: String): PostDetail {
         val html = fetch("$BASE_URL/bbs/$tid.html")
         val pp = parseNextData(html)
@@ -506,6 +512,7 @@ class HupuScraper(private val client: HttpClient) {
         .replace("\"", "&quot;")
 
     /** 移动端评论列表翻页，返回 (评论列表, 是否还有更多) */
+    @Throws(Exception::class)
     suspend fun fetchReplyList(tid: String, page: Int): Pair<List<Comment>, Boolean> {
         val url = "$BASE_URL/api/v2/reply/list/$tid?page=$page"
         val data = parseJsonObject(fetch(url)).obj("data")
@@ -517,6 +524,7 @@ class HupuScraper(private val client: HttpClient) {
     }
 
     /** 获取指定评论的子回复列表 */
+    @Throws(Exception::class)
     suspend fun fetchSubReplies(tid: String, parentPid: String): List<Comment> {
         val url = "$BASE_URL/api/v2/reply/sub_list/$tid?pid=$parentPid&page=1&size=20"
         val body = client.get(url) {
@@ -527,6 +535,7 @@ class HupuScraper(private val client: HttpClient) {
         return list.map { parseComment(it.obj) }
     }
 
+    @Throws(Exception::class)
     suspend fun fetchHot(): List<HotItem> {
         val html = fetch("$BASE_URL/hot")
         val pp = parseNextData(html)
@@ -548,6 +557,7 @@ class HupuScraper(private val client: HttpClient) {
      * 热榜话题下的帖子列表。
      * page=1 走 SSR（/tag/{tagId}，含话题头部信息）；page2+ 走 REST API（只有帖子列表）。
      */
+    @Throws(Exception::class)
     suspend fun fetchTopicThreads(tagId: Long, page: Int = 1): TopicThreadPage {
         if (page <= 1) {
             val html = fetch("$BASE_URL/tag/$tagId")
@@ -593,6 +603,7 @@ class HupuScraper(private val client: HttpClient) {
             )
         }
 
+    @Throws(Exception::class)
     suspend fun fetchSearch(query: String): List<Post> {
         val encoded = query.encodeURLQueryComponent()
         val html = fetch("$BASE_URL/search?kw=$encoded")

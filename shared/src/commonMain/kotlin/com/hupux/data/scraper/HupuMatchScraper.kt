@@ -115,6 +115,7 @@ class HupuMatchScraper(
     /**
      * 拉取某个分区的赛程，按日期分组。
      */
+    @Throws(Exception::class)
     suspend fun fetchSchedule(tag: MatchTag): MatchSchedule {
         val body = fetch(
             "$MATCH_API/getScheduleListByTagForH5" +
@@ -189,6 +190,7 @@ class HupuMatchScraper(
      *   + `battleReport` 赛况战报 + `score_tree` 分组评分树
      * - 电竞 / 网球 / 综合体育：`score_tree` 分组评分树（含 K/D/A 与综合数据）
      */
+    @Throws(Exception::class)
     suspend fun fetchMatchDetail(match: MatchItem): MatchDetailData = when {
         match.isBasketball -> fetchBasketballMatchDetail(match)
         match.isFootball -> fetchFootballMatchDetail(match)
@@ -622,6 +624,7 @@ class HupuMatchScraper(
      * 拉取单个篮球球员的本场数据与投篮出手位置分布（`basketballapi/playerMatchShootPointsStats`）。
      * 点击 BoxScore 中的球员名字时调用。
      */
+    @Throws(Exception::class)
     suspend fun fetchPlayerMatchShotData(matchId: String, playerId: String): PlayerMatchShotData? {
         val body = fetch(
             "$BASKETBALL_API/playerMatchShootPointsStats?matchId=$matchId&playerId=$playerId",
@@ -1014,6 +1017,7 @@ class HupuMatchScraper(
      * 拉取整场比赛的评分榜（含球队分组与多运动数据摘要）。
      * @param itemBizType/[itemBizNo] 取自赛程的 scoreOutBizType / scoreOutBizNo（条目级或比赛级）
      */
+    @Throws(Exception::class)
     suspend fun fetchScoreBoard(itemBizType: String, itemBizNo: String): MatchScoreBoard {
         val (matchType, matchNo) = resolveMatchNode(itemBizType, itemBizNo)
         return fetchScoreBoardByMatchNode(matchType, matchNo)
@@ -1111,6 +1115,7 @@ class HupuMatchScraper(
     /**
      * 抓 www.hupu.com 首页里内联的 `cardDataList`。
      */
+    @Throws(Exception::class)
     suspend fun fetchHomeMatches(limit: Int = 30): List<HomeMatch> {
         val html = fetch("https://www.hupu.com/", "https://www.hupu.com/", DESKTOP_UA)
         val json = extractJsonArray(html, "\"cardDataList\":") ?: return emptyList()
@@ -1151,6 +1156,7 @@ class HupuMatchScraper(
      * 将首页「今日比分」里点击的 [HomeMatch] 反查匹配为赛程里的 [MatchItem]（带 matchId / scoreBizKey），
      * 让首页比分条可以直接点进完整的比赛详情 / BoxScore / 评分页。
      */
+    @Throws(Exception::class)
     suspend fun resolveHomeMatch(homeMatch: HomeMatch): MatchItem? {
         val tag = guessMatchTag(homeMatch.leagueType) ?: return null
         val cached = scheduleCache[tag]?.takeIf { nowMillis() - it.first < 120_000L }?.second
@@ -1320,6 +1326,7 @@ class HupuMatchScraper(
     // ── 打分 / 评论（需要登录）──────────────────────────────────────────────
 
     /** 拉取单个评分条目的详情（带登录态时会回显自己的打分 userScore） */
+    @Throws(Exception::class)
     suspend fun fetchItemDetail(bizType: String, bizNo: String): ScoreItemDetail {
         val body = authGet("$SCORE_API/getSelfByBizKey?outBizType=$bizType&outBizNo=$bizNo")
         val node = parseJsonObject(body).obj("data")?.obj("detail")
@@ -1343,6 +1350,7 @@ class HupuMatchScraper(
     }
 
     /** 打分。score 为 1~10 的整数（界面是五星，每星 2 分）。成功返回 null，失败返回提示文案 */
+    @Throws(Exception::class)
     suspend fun saveScore(bizType: String, bizNo: String, score: Int): String? {
         val body = buildJsonObject {
             put("outBizKey", buildJsonObject {
@@ -1356,6 +1364,7 @@ class HupuMatchScraper(
     }
 
     /** 取消自己的打分。成功返回 null */
+    @Throws(Exception::class)
     suspend fun deleteScore(bizType: String, bizNo: String): String? {
         val body = buildJsonObject {
             put("outBizType", bizType)
@@ -1368,6 +1377,7 @@ class HupuMatchScraper(
     /**
      * 发评论或回复。
      */
+    @Throws(Exception::class)
     suspend fun publishComment(
         bizType: String,
         bizNo: String,
@@ -1389,6 +1399,7 @@ class HupuMatchScraper(
     }
 
     /** 点亮 / 取消点亮评论。[subjectId] 取自评论自身的 commentKey.subjectId */
+    @Throws(Exception::class)
     suspend fun lightComment(subjectId: String, commentId: String, on: Boolean): String? {
         val body = buildJsonObject {
             put("commentKey", buildJsonObject {
@@ -1401,6 +1412,7 @@ class HupuMatchScraper(
     }
 
     /** 拉取评论列表。[cursor] 传上一页返回的 cursor 继续翻页；[earliest] 为按时间正序 */
+    @Throws(Exception::class)
     suspend fun fetchComments(
         bizType: String,
         bizNo: String,

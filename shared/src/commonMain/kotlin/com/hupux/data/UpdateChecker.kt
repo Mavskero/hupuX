@@ -38,6 +38,7 @@ data class UpdateCheckResult(
 class UpdateChecker(private val client: HttpClient) {
 
     /** @param currentVersion 形如 "1.7.0"，带不带 v 前缀都行 */
+    @Throws(Exception::class)
     suspend fun check(currentVersion: String): UpdateCheckResult {
         val body = try {
             client.get(RELEASES_ATOM) {

@@ -12,6 +12,7 @@ import Shared
 
 struct ZoneListView: View {
     @Environment(AppRouter.self) private var router
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var catalog = ZoneCatalogCache.shared
     @State private var pinnedStore = PinnedZonesStore.shared
     @State private var recommendStore = HomeRecommendZonesStore.shared
@@ -49,12 +50,12 @@ struct ZoneListView: View {
                 selected: currentZoneId == nil,
                 resetsStack: true
             ) {
-                router.popToRoot(.discover)
+                switchZone(to: -1) { router.popToRoot(.discover) }
             }
 
             if !pinnedStore.zones.isEmpty {
                 Divider().overlay(.white.opacity(0.28)).padding(.vertical, 5)
-                ForEach(pinnedStore.zones) { zone in
+                ForEach(Array(pinnedStore.zones.enumerated()), id: \.element.id) { index, zone in
                     SidebarRow(
                         title: zone.topicName,
                         expanded: expanded,
@@ -62,7 +63,9 @@ struct ZoneListView: View {
                         resetsStack: false,
                         iconOnly: true
                     ) {
-                        router.show(ZoneRoute(topicId: zone.topicId, name: zone.topicName), on: .discover)
+                        switchZone(to: Double(index)) {
+                            router.show(ZoneRoute(topicId: zone.topicId, name: zone.topicName), on: .discover)
+                        }
                     } iconView: {
                         SidebarZoneLogo(url: zone.topicLogo, fallbackName: zone.topicName, size: 34)
                     }
@@ -85,6 +88,25 @@ struct ZoneListView: View {
         .task {
             await catalog.loadIfNeeded()
         }
+    }
+
+    /// The row of the zone on show: -1 for 全部专区, the pinned index, or between the two for a zone
+    /// that is not pinned.
+    private var currentRow: Double {
+        guard let id = currentZoneId else { return -1 }
+        if let index = pinnedStore.zones.firstIndex(where: { $0.topicId == id }) { return Double(index) }
+        return -0.5
+    }
+
+    /// Switches the list column to another sidebar row, pushing up for a row further down and
+    /// pulling down for one further up, like the tab buttons.
+    private func switchZone(to row: Double, _ change: () -> Void) {
+        let from = currentRow
+        guard from != row else {
+            change()
+            return
+        }
+        ZoneColumnTransition.perform(tab: .discover, from: from, to: row, reduceMotion: reduceMotion, change: change)
     }
 
     private var categoryFilterBar: some View {

@@ -143,16 +143,30 @@ extension View {
     /// 注册全局导航目标。各页链接用 NavigationLink(value: AppRoute) 或 TabRouteLink 触发。
     func hupuDestinations() -> some View {
         self
-            .navigationDestination(for: AppRoute.self) { AppRouteView(route: $0) }
-            .navigationDestination(for: PostRoute.self) { PostDetailView(tid: $0.tid).id($0.tid) }
-            .navigationDestination(for: ZoneRoute.self) { ZoneDetailView(topicId: $0.topicId, name: $0.name).id($0.topicId) }
-            .navigationDestination(for: TopicRoute.self) { TopicDetailView(tagId: $0.tagId, name: $0.name).id($0.tagId) }
-            .navigationDestination(for: HomeScheduleRoute.self) { HomeLeagueScheduleView(tag: $0.tag, title: $0.title).id($0.tag.businessId) }
-            .navigationDestination(for: LeagueStatsRoute.self) { LeagueStatsView(league: $0.league, title: $0.title).id($0.league) }
-            .navigationDestination(for: SettingsRoute.self) { _ in SettingsView() }
-            .navigationDestination(for: SubRepliesRoute.self) { SubRepliesView(route: $0) }
-            .navigationDestination(for: ProfileRoute.self) { AppRouteView(route: .profile($0)) }
-            .navigationDestination(for: ScoreRoute.self) { AppRouteView(route: .score($0)) }
+            .navigationDestination(for: AppRoute.self) { AppRouteView(route: $0).listColumnInsets() }
+            .navigationDestination(for: PostRoute.self) { PostDetailView(tid: $0.tid).id($0.tid).listColumnInsets() }
+            .navigationDestination(for: ZoneRoute.self) { ZoneDetailView(topicId: $0.topicId, name: $0.name).id($0.topicId).listColumnInsets() }
+            .navigationDestination(for: TopicRoute.self) { TopicDetailView(tagId: $0.tagId, name: $0.name).id($0.tagId).listColumnInsets() }
+            .navigationDestination(for: HomeScheduleRoute.self) { HomeLeagueScheduleView(tag: $0.tag, title: $0.title).id($0.tag.businessId).listColumnInsets() }
+            .navigationDestination(for: LeagueStatsRoute.self) { LeagueStatsView(league: $0.league, title: $0.title).id($0.league).listColumnInsets() }
+            .navigationDestination(for: SettingsRoute.self) { _ in SettingsView().listColumnInsets() }
+            .navigationDestination(for: SubRepliesRoute.self) { SubRepliesView(route: $0).listColumnInsets() }
+            .navigationDestination(for: ProfileRoute.self) { AppRouteView(route: .profile($0)).listColumnInsets() }
+            .navigationDestination(for: ScoreRoute.self) { AppRouteView(route: .score($0)).listColumnInsets() }
+    }
+
+    /// In the list column beside an open reading pane, a page does not keep clear of the screen's trailing
+    /// edge (the floating tab bar): the column does not reach that edge, but the stack passes the inset on.
+    func listColumnInsets() -> some View {
+        modifier(ListColumnInsets())
+    }
+}
+
+private struct ListColumnInsets: ViewModifier {
+    @Environment(\.ignoresTrailingInsetInListColumn) private var ignoresTrailing
+
+    func body(content: Content) -> some View {
+        content.ignoresSafeArea(.container, edges: ignoresTrailing ? .trailing : [])
     }
 }
 

@@ -544,7 +544,8 @@ struct HomeView: View {
     var body: some View {
         AdaptiveTab(tab: .home, prompt: "选择一篇帖子", symbol: "doc.text") { layout in
             let detailOpen = layout == .split && router.hasDetail(.home)
-            let isWideUnsplit = layout == .portrait || (layout == .split && !detailOpen)
+            // 内屏一直用卡片样式；打开帖子时只是从两列变成一列，卡片本身不换样式、不变宽。
+            let isWideUnsplit = layout != .compact
             let columns = layout.feedColumns(detailOpen: detailOpen)
 
             VStack(spacing: 0) {
@@ -712,6 +713,7 @@ struct HomeView: View {
 
 private struct HomeChannelPage: View {
     @Environment(\.tabLayout) private var layout
+    @Environment(\.isSplitDetailOpen) private var isSplitDetailOpen
     let channel: HomeChannel
     let columns: [GridItem]
     let isWideUnsplit: Bool
@@ -798,6 +800,8 @@ private struct HomeChannelPage: View {
                         .clipShape(RoundedRectangle(cornerRadius: isWideUnsplit ? 14 : 0, style: .continuous))
                         .padding(.horizontal, isWideUnsplit ? feedInset : 0)
                         .padding(.top, isWideUnsplit ? 10 : 0)
+                        // 比分卡随左栏变宽变窄时直接到位，不做尺寸动画（文字会挤成一团）。
+                        .animation(nil, value: isSplitDetailOpen)
 
                         Color.clear.frame(height: isWideUnsplit ? 10 : 8)
                     }
@@ -1105,29 +1109,51 @@ private struct ChannelPager<Page: View>: View {
     @ViewBuilder var page: (HomeChannel) -> Page
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var position: HomeChannel?
+    /// Set while the pager re-centres itself after a change of width.
+    @State private var resizedAt = Date.distantPast
 
     var body: some View {
-        ScrollView(.horizontal) {
-            LazyHStack(spacing: 0) {
-                ForEach(channels) { channel in
-                    page(channel)
-                        .containerRelativeFrame([.horizontal, .vertical])
-                        .id(channel)
+        ScrollViewReader { proxy in
+            ScrollView(.horizontal) {
+                LazyHStack(spacing: 0) {
+                    ForEach(channels) { channel in
+                        page(channel)
+                            .containerRelativeFrame([.horizontal, .vertical])
+                            .id(channel)
+                    }
+                }
+                .scrollTargetLayout()
+            }
+            .scrollTargetBehavior(.paging)
+            .scrollIndicators(.hidden)
+            .scrollPosition(id: $position)
+            .contentMargins(0, for: .scrollContent)
+            .onAppear { position = selection }
+            // 宽度一变（打开 / 关闭帖子、换屏、旋转），每页跟着变宽变窄，但滚动偏移还停在旧宽度算出的位置，
+            // 就会露出半个相邻频道。宽度变化后立刻对齐回当前频道。
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { _ in
+                resizedAt = Date()
+                var transaction = Transaction()
+                transaction.disablesAnimations = true
+                withTransaction(transaction) {
+                    proxy.scrollTo(selection, anchor: .leading)
                 }
             }
-            .scrollTargetLayout()
-        }
-        .scrollTargetBehavior(.paging)
-        .scrollIndicators(.hidden)
-        .scrollPosition(id: $position)
-        .contentMargins(0, for: .scrollContent)
-        .onAppear { position = selection }
-        .onChange(of: position) { _, value in
-            if let value, value != selection { selection = value }
-        }
-        .onChange(of: selection) { _, value in
-            guard position != value else { return }
-            withAnimation(reduceMotion ? nil : .smooth(duration: 0.3)) { position = value }
+            .onChange(of: position) { _, value in
+                guard let value, value != selection else { return }
+                // 对齐过程中滚动位置短暂指向别的频道，不能当成用户翻页。
+                if Date().timeIntervalSince(resizedAt) < 0.6 {
+                    var transaction = Transaction()
+                    transaction.disablesAnimations = true
+                    withTransaction(transaction) { proxy.scrollTo(selection, anchor: .leading) }
+                    return
+                }
+                selection = value
+            }
+            .onChange(of: selection) { _, value in
+                guard position != value else { return }
+                withAnimation(reduceMotion ? nil : .smooth(duration: 0.3)) { position = value }
+            }
         }
     }
 }

@@ -9,10 +9,12 @@ import com.hupux.data.scraper.HupuScraper
 import kotlinx.coroutines.withContext
 
 class HomeRepository(private val scraper: HupuScraper) {
+    @Throws(Exception::class)
     suspend fun getPosts(): List<Post> = withContext(ioDispatcher) {
         scraper.fetchHome()
     }
 
+    @Throws(Exception::class)
     suspend fun getMobileRecommend(
         clientId: String,
         cookie: String = "",
@@ -27,10 +29,12 @@ class HomeRepository(private val scraper: HupuScraper) {
         )
     }
 
+    @Throws(Exception::class)
     suspend fun getHotItems(): List<HotItem> = withContext(ioDispatcher) {
         scraper.fetchHot()
     }
 
+    @Throws(Exception::class)
     suspend fun getTopicThreads(tagId: Long, page: Int = 1): TopicThreadPage =
         withContext(ioDispatcher) {
             scraper.fetchTopicThreads(tagId, page)

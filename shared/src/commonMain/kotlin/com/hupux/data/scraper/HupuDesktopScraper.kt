@@ -68,6 +68,7 @@ class HupuDesktopScraper(
      * 循环翻页拉取该评论下的**全部**子回复：nextPage!=0 时以本页最后一条 pid 作为 maxpid 继续，
      * 直到 nextPage==0。（单次请求只返回一页，早期只取首页会导致"还有 X 条回复"截断。）
      */
+    @Throws(Exception::class)
     suspend fun fetchDesktopSubReplies(tid: String, parentPid: String): List<Comment> {
         val all = mutableListOf<Comment>()
         var maxPid = "0"
@@ -156,6 +157,7 @@ class HupuDesktopScraper(
      * 从消息中心页面 window.$$data.redDot.schema_list 获取各类型未读消息数之和。
      * 无未读或异常时返回 0。
      */
+    @Throws(Exception::class)
     suspend fun fetchUnreadMessageCount(): Int = try {
         val html = fetch("$MY_BASE/message?tabKey=1")
         val marker = "window.\$\$data="
@@ -170,6 +172,7 @@ class HupuDesktopScraper(
     } catch (_: Exception) { 0 }
 
     /** 登录状态下从桌面版拉取帖子评论，page=1 对应 /{tid}.html，page2+ 对应 /{tid}-{page}.html */
+    @Throws(Exception::class)
     suspend fun fetchPostReplies(tid: String, page: Int = 1): DesktopRepliesPage {
         val url = if (page <= 1) "$BBS_BASE/$tid.html" else "$BBS_BASE/$tid-$page.html"
         val html = fetchBbs(url)
@@ -233,6 +236,7 @@ class HupuDesktopScraper(
         }.bodyAsText()
     }
 
+    @Throws(Exception::class)
     suspend fun fetchThreadList(uid: String, maxTime: Long = 0): UserThreadPage {
         val body = fetch("$MY_BASE/pcmapi/pc/space/v1/getThreadList?euid=$uid&maxTime=$maxTime&page=1&pageSize=10")
         val root = parseJsonObject(body)
@@ -258,6 +262,7 @@ class HupuDesktopScraper(
         return UserThreadPage(threads, hasMore, nextMaxTime)
     }
 
+    @Throws(Exception::class)
     suspend fun fetchReplyList(uid: String, maxTime: Long = 0): UserReplyPage {
         val body = fetch("$MY_BASE/pcmapi/pc/space/v1/getReplyList?euid=$uid&maxTime=$maxTime&page=1&pageSize=10")
         val root = parseJsonObject(body)
@@ -271,6 +276,7 @@ class HupuDesktopScraper(
         )
     }
 
+    @Throws(Exception::class)
     suspend fun fetchRecommendList(uid: String, page: Int = 1): List<UserRecommendPost> {
         val body = fetch("$MY_BASE/pcmapi/pc/space/v1/getRecommendList?euid=$uid&page=$page&pageSize=30")
         val root = parseJsonObject(body)
@@ -306,6 +312,7 @@ class HupuDesktopScraper(
         summary     = o.str("summary") ?: ""
     )
 
+    @Throws(Exception::class)
     suspend fun fetchFollowedZones(uid: String): List<Zone> {
         val html = fetch("$MY_BASE/$uid")
         val doc  = Ksoup.parse(html)
@@ -319,6 +326,7 @@ class HupuDesktopScraper(
         }
     }
 
+    @Throws(Exception::class)
     suspend fun fetchMessages(tabKey: Int, pageStr: String? = null): MessagePage {
         return if (pageStr == null) {
             val html = fetch("$MY_BASE/message?tabKey=$tabKey")
@@ -409,6 +417,7 @@ class HupuDesktopScraper(
         )
     }
 
+    @Throws(Exception::class)
     suspend fun fetchFavoriteList(uid: String, maxTime: Long = 0): UserThreadPage {
         val url = if (maxTime == 0L) "$MY_BASE/$uid?tabKey=4"
                   else "$MY_BASE/$uid?tabKey=4&maxTime=$maxTime"
@@ -442,6 +451,7 @@ class HupuDesktopScraper(
         return UserThreadPage(items, hasNextPage, nextMaxTime)
     }
 
+    @Throws(Exception::class)
     suspend fun fetchUserProfile(uid: String): UserProfile {
         val body = fetch("$MY_BASE/pcmapi/pc/space/v1/getUserInfo?euid=$uid")
         val root = parseJsonObject(body)
@@ -466,6 +476,7 @@ class HupuDesktopScraper(
         )
     }
 
+    @Throws(Exception::class)
     suspend fun createThread(topicId: Int, title: String, content: String): Long {
         val body = buildJsonObject {
             put("title",   title)
@@ -484,6 +495,7 @@ class HupuDesktopScraper(
     }
 
     /** 上传视频后换取封面：POST /api/v1/video/cover {videoUrl} → data.videoCover */
+    @Throws(Exception::class)
     suspend fun getVideoCover(videoUrl: String): String {
         val body = buildJsonObject { put("videoUrl", videoUrl) }.toString()
         val resp = postJson("$BBS_BASE/api/v1/video/cover", body) {
@@ -501,6 +513,7 @@ class HupuDesktopScraper(
      * @param creationType "REPRINT"(转载) / "ORIGINAL"(原创)
      * @param containsAi 内容声明，0=无需标注
      */
+    @Throws(Exception::class)
     suspend fun createVideoThread(
         topicId: Int, title: String, desc: String,
         videoUrl: String, coverUrl: String, videoInfoKey: String,
@@ -552,9 +565,11 @@ class HupuDesktopScraper(
         return root.obj("data")?.long_("tid") ?: 0L
     }
 
+    @Throws(Exception::class)
     suspend fun lightReply(pid: Long, tid: Long, puid: Long, fid: Long) =
         callLightApi("light", pid, tid, puid, fid)
 
+    @Throws(Exception::class)
     suspend fun cancelLightReply(pid: Long, tid: Long, puid: Long, fid: Long) =
         callLightApi("cancelLight", pid, tid, puid, fid)
 
@@ -577,7 +592,9 @@ class HupuDesktopScraper(
         }
     }
 
+    @Throws(Exception::class)
     suspend fun collectThread(tid: Long) = callCollectApi(tid, delete = false)
+    @Throws(Exception::class)
     suspend fun uncollectThread(tid: Long) = callCollectApi(tid, delete = true)
 
     private suspend fun callCollectApi(tid: Long, delete: Boolean) {
@@ -604,6 +621,7 @@ class HupuDesktopScraper(
         if (code != 200) error(root.str("message") ?: if (delete) "取消收藏失败" else "收藏失败")
     }
 
+    @Throws(Exception::class)
     suspend fun recommendThread(tid: Long, fid: Long, recommendStatus: Int) {
         val body = buildJsonObject {
             put("tid",             tid)
@@ -619,6 +637,7 @@ class HupuDesktopScraper(
         if (code != 1) error(root.str("msg") ?: "推荐失败")
     }
 
+    @Throws(Exception::class)
     suspend fun createReply(
         tid: String, fid: String, topicId: String,
         quoteId: String, content: String

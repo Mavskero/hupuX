@@ -8,10 +8,12 @@ import com.hupux.data.scraper.HupuScraper
 import kotlinx.coroutines.withContext
 
 class ZoneRepository(private val scraper: HupuScraper) {
+    @Throws(Exception::class)
     suspend fun getZoneList(): List<ZoneCategory> = withContext(ioDispatcher) {
         scraper.fetchZoneList()
     }
 
+    @Throws(Exception::class)
     suspend fun getZonePosts(topicId: Int, cursor: String? = null): ZonePage =
         withContext(ioDispatcher) {
             scraper.fetchZone(topicId, cursor)
@@ -22,6 +24,7 @@ class ZoneRepository(private val scraper: HupuScraper) {
      * POST 只返回帖子，zoneDetail 是占位，界面应沿用首次加载拿到的专区信息。
      * cursor 由同一排序的上一页返回，两种排序的 cursor 不能混用。
      */
+    @Throws(Exception::class)
     suspend fun getZonePosts(topicId: Int, cursor: String?, sort: ZoneSort): ZonePage =
         withContext(ioDispatcher) {
             when (sort) {
