@@ -145,7 +145,8 @@ private struct SplitCardCanvas<Item, ID: Hashable, Card: View>: View {
         .offset(y: model.ownShift.offset)
         .onGeometryChange(for: CGRect.self) { $0.bounds(of: .scrollView) ?? .zero } action: { rect in
             // While the cards move, the cards to build are already fixed (see `toggle`); building more
-            // mid-move would cost frames.
+            // mid-move would cost frames. The place is kept for when the move ends.
+            model.latestViewport = rect
             if model.transition == nil { model.noteViewport(rect) }
         }
         // Cards above the top one on screen were placed by an estimate until they were measured; keep the
@@ -397,6 +398,8 @@ private final class SplitCardModel {
     }
 
     @ObservationIgnored weak var probe: ScrollProbe.ProbeView?
+    /// Where the list is now, also while the cards move (`viewport` stays put then).
+    @ObservationIgnored var latestViewport: CGRect?
     /// Slides the cards when the scroll content around them cannot slide (see `SplitScrollShift`).
     let ownShift = SplitScrollShift()
     /// The slide of the current move, taken back if the move is cut short.
@@ -435,9 +438,9 @@ private final class SplitCardModel {
         heightsVersion += 1
     }
 
-    func noteViewport(_ rect: CGRect) {
+    func noteViewport(_ rect: CGRect, force: Bool = false) {
         guard rect.height > 0 else { return }
-        if abs(rect.minY - viewport.minY) > 60 || abs(rect.height - viewport.height) > 1 {
+        if abs(rect.minY - viewport.minY) > (force ? 1 : 60) || abs(rect.height - viewport.height) > 1 {
             viewport = rect
         }
     }
@@ -458,7 +461,12 @@ private final class SplitCardModel {
             activeSlide = nil
             if slide.offset != 0 { slide.offset = 0 }
         }
-        if transition != nil { transition = nil }
+        if transition != nil {
+            transition = nil
+            // The list scrolled during the move (to keep its anchor card in place) and may not scroll again;
+            // build the cards where it is now, not where it was before the move.
+            if let latestViewport { noteViewport(latestViewport, force: true) }
+        }
     }
 }
 
