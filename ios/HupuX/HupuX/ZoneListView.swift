@@ -36,6 +36,7 @@ struct ZoneListView: View {
                     .buttonStyle(.plain)
                     .accessibilityLabel("管理侧栏固定专区")
                 }
+                .splitColumnWidth()
                 if !catalog.categories.isEmpty {
                     categoryFilterBar
                 }

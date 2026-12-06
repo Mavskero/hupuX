@@ -562,6 +562,7 @@ struct HomeView: View {
                     Theme.cardBg,
                     ignoresSafeAreaEdges: layout.headerSafeAreaEdges(detailOpen: detailOpen)
                 )
+                .splitColumnWidth()
 
                 // 左右滑动切换相邻频道：边缘区域由窗口级 EdgeBackPan 优先接管，绝不与侧滑返回冲突。
                 // 用按频道 id 定位的分页 ScrollView（不用分页 TabView）：屏幕宽度变化时停在原频道，
@@ -774,7 +775,8 @@ private struct HomeChannelPage: View {
         } else {
             ScrollView {
                 VStack {
-                    LazyVStack(spacing: 0) {
+                    // 外层只有几块（页头、卡片、底部状态），不用懒加载：开合阅读区时整页滑动，懒加载会把页头当成在屏幕外、不再画出来。
+                    VStack(spacing: 0) {
                         // 顶部专属联赛比分（一行一场）+ 快捷入口（赛程 / 主队 / 数据）
                         if !matchBundle.featured.isEmpty || hasShortcuts {
                             VStack(spacing: 0) {
@@ -799,10 +801,10 @@ private struct HomeChannelPage: View {
                                 }
                             }
                             .clipShape(RoundedRectangle(cornerRadius: isWideUnsplit ? 14 : 0, style: .continuous))
+                            // 打开 / 关闭帖子时比分卡和快捷入口随阅读区一起收窄 / 放宽。
+                            .splitColumnWidth(inset: isWideUnsplit ? feedInset : 0)
                             .padding(.horizontal, isWideUnsplit ? feedInset : 0)
                             .padding(.top, isWideUnsplit ? 10 : 0)
-                            // 比分卡随左栏变宽变窄时直接到位，不做尺寸动画（文字会挤成一团）。
-                            .animation(nil, value: isSplitDetailOpen)
 
                             Color.clear.frame(height: isWideUnsplit ? 10 : 8)
                         }
@@ -1154,11 +1156,18 @@ private struct ChannelPager<Page: View>: View {
             // 就会露出半个相邻频道。宽度变化后立刻对齐回当前频道。
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { _ in
                 resizedAt = Date()
-                var transaction = Transaction()
-                transaction.disablesAnimations = true
-                withTransaction(transaction) {
-                    proxy.scrollTo(selection, anchor: .leading)
+                let realign = {
+                    var transaction = Transaction()
+                    transaction.disablesAnimations = true
+                    withTransaction(transaction) {
+                        proxy.scrollTo(selection, anchor: .leading)
+                    }
                 }
+                realign()
+                // 宽度一次变到位时（打开 / 关闭帖子），这一刻各页还是旧宽度，按旧位置对齐会差一截；
+                // 等它们按新宽度排好后再对齐一次。
+                DispatchQueue.main.async { realign() }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { realign() }
             }
             .onChange(of: position) { _, value in
                 guard let value, value != selection else { return }

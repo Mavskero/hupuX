@@ -44,6 +44,7 @@ struct ScoreView: View {
                         .accessibilityLabel("自定义分区")
                     }
                 }
+                .splitColumnWidth()
                 if layout == .compact { tagBar }
                 content(columns: layout.cardColumns(detailOpen: detailOpen, inset: 0))
             }

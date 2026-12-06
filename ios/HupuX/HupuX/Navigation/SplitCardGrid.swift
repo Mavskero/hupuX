@@ -524,7 +524,10 @@ private struct CardPlacement: Layout {
     let size: CGSize
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        size
+        // Never wider than offered: the list beside the reading pane can be handed the floating tab bar's
+        // inset as well, and a wider grid would make its stack (and the cards) shift off centre. The cards
+        // are placed from the leading edge either way.
+        CGSize(width: proposal.width.map { min($0, size.width) } ?? size.width, height: size.height)
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
@@ -535,6 +538,37 @@ private struct CardPlacement: Layout {
                 anchor: .topLeading,
                 proposal: ProposedViewSize(width: frame.width, height: nil)
             )
+        }
+    }
+}
+
+extension View {
+    /// For what sits in the list column around its cards (a title bar, a page header): the column itself
+    /// changes width in one step (see `AdaptiveTab`), so this takes the column's new width on the reading
+    /// pane's curve instead, keeping its place against the leading edge. `inset` is the padding the
+    /// content already has on each side.
+    func splitColumnWidth(inset: CGFloat = 0) -> some View {
+        modifier(SplitColumnWidth(inset: inset))
+    }
+}
+
+private struct SplitColumnWidth: ViewModifier {
+    @Environment(\.tabLayout) private var layout
+    @Environment(\.isSplitDetailOpen) private var detailOpen
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let inset: CGFloat
+
+    func body(content: Content) -> some View {
+        if layout == .split, let wide = SplitMetrics.shared.listWidth {
+            let column = detailOpen ? TabLayout.singleColumnWidth(ofTwoColumn: wide) : wide
+            // A most width, not a fixed one: the column may offer less (it can be handed the floating tab
+            // bar's inset even where it does not reach it), and a wider fixed width would push it off centre.
+            content
+                .frame(maxWidth: max(0, column - 2 * inset), alignment: .leading)
+                .animation(TabLayout.splitAnimation(reduceMotion: reduceMotion), value: detailOpen)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        } else {
+            content
         }
     }
 }

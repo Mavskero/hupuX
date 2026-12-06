@@ -121,14 +121,19 @@ struct ZoneDetailView: View {
     var body: some View {
         ScrollView {
             VStack {
-                LazyVStack(spacing: 10) {
+                // 外层只有几块（页头、卡片、底部状态），不用懒加载：开合阅读区时整页滑动，懒加载会把页头当成在屏幕外、不再画出来。
+                VStack(spacing: 10) {
                     if let entry = teamEntry {
                         TeamZoneHeaderBanner(entry: entry, zoneDetail: detail)
+                            .splitColumnWidth(inset: 14)
                         TeamZoneTabBar(tabs: availableTabs, selected: $activeTab)
+                            .splitColumnWidth(inset: 14)
                     } else if let detail {
                         headerCard(detail)
+                            .splitColumnWidth(inset: 14)
                         if isTeamZone {
                             TeamZoneTabBar(tabs: availableTabs, selected: $activeTab)
+                                .splitColumnWidth(inset: 14)
                         }
                         if isTeamZone && teamLoading {
                             HStack(spacing: 8) {
@@ -147,6 +152,7 @@ struct ZoneDetailView: View {
                                 .padding(.vertical, 24)
                         }
                         TeamZoneTabBar(tabs: availableTabs, selected: $activeTab)
+                            .splitColumnWidth(inset: 14)
                     }
 
                     tabContent
@@ -251,6 +257,7 @@ struct ZoneDetailView: View {
     @ViewBuilder
     private var forumContent: some View {
         sortBar
+            .splitColumnWidth(inset: 14)
         SplitCardGrid(
             items: posts,
             id: { idx, post in "\(idx)-\(post.tid)" },

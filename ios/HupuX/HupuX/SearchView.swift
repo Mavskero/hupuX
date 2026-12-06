@@ -70,6 +70,7 @@ struct SearchView: View {
             let detailOpen = layout == .split && router.hasDetail(.search)
             VStack(spacing: 0) {
                 header(layout: layout, detailOpen: detailOpen)
+                .splitColumnWidth()
                 content(columns: layout.cardColumns(detailOpen: detailOpen))
             }
             .background(Theme.appBg)
