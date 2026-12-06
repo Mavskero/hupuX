@@ -80,6 +80,9 @@ struct AdaptiveTab<ListContent: View, SidebarContent: View>: View {
                     list(layout)
                         .contentMargins(.bottom, layout == .portrait ? 110 : 0, for: .scrollContent)
                         .toolbarVisibility(.hidden, for: .navigationBar)
+                        // 布局在这个标签不在屏幕上时变化（换屏、旋转），回来时 SwiftUI 不会再次隐藏导航栏，
+                        // 顶上就多出一条空白、整页下移。根页面每次出现或换布局时都再确认一次。
+                        .background(RootNavigationBarHider(layout: layout).frame(width: 0, height: 0).accessibilityHidden(true))
                         // The portrait drawer is modal, so the floating tab bar steps aside while it is open.
                         .toolbarVisibility(layout == .portrait && router.sidebarExpanded ? .hidden : .automatic, for: .tabBar)
                         .hupuDestinations()
@@ -151,26 +154,6 @@ struct AdaptiveTab<ListContent: View, SidebarContent: View>: View {
                 .ignoresSafeArea(.keyboard, edges: .bottom)
         }
         .background(Theme.appBg.ignoresSafeArea())
-        // 切到这个标签时内容轻微淡入、上浮几点，而不是生硬地瞬间换掉。
-        .keyframeAnimator(initialValue: TabEntrance(), trigger: router.selectedTab == tab) { content, value in
-            content
-                .opacity(reduceMotion ? 1 : value.opacity)
-                .offset(y: reduceMotion ? 0 : value.lift)
-        } keyframes: { _ in
-            KeyframeTrack(\.opacity) {
-                LinearKeyframe(router.selectedTab == tab ? 0.0 : 1.0, duration: 0.001)
-                CubicKeyframe(1.0, duration: 0.22)
-            }
-            KeyframeTrack(\.lift) {
-                LinearKeyframe(router.selectedTab == tab ? 6.0 : 0.0, duration: 0.001)
-                SpringKeyframe(0.0, duration: 0.28)
-            }
-        }
-    }
-
-    private struct TabEntrance {
-        var opacity = 1.0
-        var lift = 0.0
     }
 
     private func revealList() {
@@ -450,5 +433,72 @@ extension Sequence {
     func unique<Key: Hashable>(by key: (Element) -> Key) -> [Element] {
         var seen: Set<Key> = []
         return filter { seen.insert(key($0)).inserted }
+    }
+}
+
+/// Keeps the navigation bar hidden on a tab's root list.
+///
+/// `.toolbarVisibility(.hidden, for: .navigationBar)` is only pushed to UIKit when SwiftUI updates the
+/// stack. If the layout changes while the tab is off screen (fold, unfold, rotation), the bar comes back
+/// when the tab is shown again and the whole page sits one bar lower under a blank strip. This view sits
+/// in the root page and hides the bar again whenever that page is on screen at the top of its stack.
+private struct RootNavigationBarHider: UIViewRepresentable {
+    let layout: TabLayout
+
+    func makeUIView(context: Context) -> HiderView { HiderView() }
+
+    func updateUIView(_ view: HiderView, context: Context) {
+        view.enforceSoon()
+    }
+
+    final class HiderView: UIView {
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            enforceSoon()
+        }
+
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            enforce()
+        }
+
+        func enforceSoon() {
+            enforce()
+            DispatchQueue.main.async { [weak self] in self?.enforce() }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in self?.enforce() }
+        }
+
+        private func enforce() {
+            guard window != nil,
+                  let page = owningViewController,
+                  let nav = page.navigationController,
+                  !nav.isNavigationBarHidden,
+                  nav.transitionCoordinator == nil,
+                  let root = nav.viewControllers.first,
+                  nav.topViewController === root,
+                  page === root || page.isDescendant(of: root)
+            else { return }
+            nav.setNavigationBarHidden(true, animated: false)
+        }
+
+        private var owningViewController: UIViewController? {
+            var responder: UIResponder? = self
+            while let next = responder?.next {
+                if let vc = next as? UIViewController { return vc }
+                responder = next
+            }
+            return nil
+        }
+    }
+}
+
+private extension UIViewController {
+    func isDescendant(of ancestor: UIViewController) -> Bool {
+        var current = parent
+        while let vc = current {
+            if vc === ancestor { return true }
+            current = vc.parent
+        }
+        return false
     }
 }

@@ -4,11 +4,11 @@ struct RootView: View {
     @State private var router = AppRouter.shared
     @State private var layout: TabLayout = .compact
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ObservedObject private var session = Session.shared
 
     var body: some View {
-        @Bindable var router = router
-        TabView(selection: $router.selectedTab) {
+        TabView(selection: tabSelection) {
             Tab("首页", systemImage: "house", value: .home) { HomeView() }
             Tab("发现", systemImage: "square.grid.2x2", value: .discover) { ZoneListView() }
             Tab("评分", systemImage: "star", value: .score) { ScoreView() }
@@ -43,6 +43,19 @@ struct RootView: View {
         .onChange(of: edgeBackState, initial: true) { updateEdgeBackRoot() }
     }
 
+    /// Tab changes go through the vertical push between pages (see `TabSwitchTransition`).
+    private var tabSelection: Binding<AppTab> {
+        let router = router
+        let reduceMotion = reduceMotion
+        return Binding {
+            router.selectedTab
+        } set: { tab in
+            TabSwitchTransition.perform(from: router.selectedTab, to: tab, reduceMotion: reduceMotion) {
+                router.selectedTab = tab
+            }
+        }
+    }
+
     /// What Android-style Back does at the root depends on these.
     private var edgeBackState: [AnyHashable] {
         [
@@ -61,7 +74,9 @@ struct RootView: View {
         EdgeBackRoot.disarmExit()
         EdgeBackRoot.goHome = router.selectedTab == .home ? nil : {
             router.sidebarExpanded = false
-            router.selectedTab = .home
+            TabSwitchTransition.perform(from: router.selectedTab, to: .home, reduceMotion: reduceMotion) {
+                router.selectedTab = .home
+            }
         }
         EdgeBackRoot.refreshHome = {
             router.homeBackRefresh += 1

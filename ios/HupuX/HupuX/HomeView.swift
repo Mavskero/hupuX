@@ -772,7 +772,7 @@ private struct HomeChannelPage: View {
         } else {
             ScrollView {
                 LazyVStack(spacing: 0) {
-                    // 顶部专属联赛比分（一行一场）+ 快捷入口（赛程 / 数据 / 主队）
+                    // 顶部专属联赛比分（一行一场）+ 快捷入口（赛程 / 主队 / 数据）
                     if !matchBundle.featured.isEmpty || hasShortcuts {
                         VStack(spacing: 0) {
                             if !matchBundle.featured.isEmpty {

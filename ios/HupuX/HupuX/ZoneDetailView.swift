@@ -56,6 +56,15 @@ struct ZoneDetailView: View {
             _lists = State(initialValue: h.lists)
             _cursors = State(initialValue: h.cursors)
             _isFollowed = State(initialValue: h.isFollowed)
+        } else {
+            // 进过的专区（以及首页预加载的主队专区）直接显示上次的战绩卡、下一场比赛和帖子，后台再悄悄刷新。
+            let memo = ZoneMemo.shared
+            _teamEntry = State(initialValue: memo.teamEntry(topicId))
+            _detail = State(initialValue: memo.detail(topicId))
+            if let page = memo.freshFirstPage(topicId) {
+                _lists = State(initialValue: [.reply: page.posts])
+                _cursors = State(initialValue: page.cursor.map { [.reply: $0] } ?? [:])
+            }
         }
     }
 
@@ -75,8 +84,14 @@ struct ZoneDetailView: View {
     }
 
     private var availableTabs: [TeamZoneTab] {
-        guard let entry = teamEntry else { return [.forum] }
         var tabs: [TeamZoneTab] = [.forum, .news, .schedule, .players, .stats]
+        guard let entry = teamEntry else {
+            // 分区栏是固定的：球队数据还没到时先按联赛摆出来，不等加载。
+            guard let target = TeamZoneService.target(for: topicId) else { return [.forum] }
+            if target.league == "nba" { tabs.append(.salary) }
+            tabs.append(.info)
+            return tabs
+        }
         if entry.salary.hasContent || entry.isNBA {
             tabs.append(.salary)
         }
@@ -111,6 +126,9 @@ struct ZoneDetailView: View {
                     TeamZoneTabBar(tabs: availableTabs, selected: $activeTab)
                 } else if let detail {
                     headerCard(detail)
+                    if isTeamZone {
+                        TeamZoneTabBar(tabs: availableTabs, selected: $activeTab)
+                    }
                     if isTeamZone && teamLoading {
                         HStack(spacing: 8) {
                             ProgressView().controlSize(.small)
@@ -121,10 +139,13 @@ struct ZoneDetailView: View {
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 6)
                     }
-                } else if isTeamZone && teamLoading {
-                    ProgressView("加载球队专区…")
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 24)
+                } else if isTeamZone {
+                    if teamLoading {
+                        ProgressView("加载球队专区…")
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 24)
+                    }
+                    TeamZoneTabBar(tabs: availableTabs, selected: $activeTab)
                 }
 
                 tabContent
@@ -184,6 +205,9 @@ struct ZoneDetailView: View {
 
     @ViewBuilder
     private var tabContent: some View {
+        if activeTab != .forum && teamEntry == nil {
+            ProgressView().padding(.top, 40)
+        }
         switch activeTab {
         case .forum:
             forumContent
@@ -328,7 +352,11 @@ struct ZoneDetailView: View {
     }
 
     private func loadInitialTeamIfNeeded() async {
-        if isTeamZone && teamEntry == nil { await loadTeamEntry(force: false) }
+        guard isTeamZone else { return }
+        // 没有数据时正常加载；有缓存但已过时就后台刷新，页面照常显示旧数据。
+        if teamEntry == nil || !ZoneMemo.shared.isTeamEntryFresh(topicId) {
+            await loadTeamEntry(force: false)
+        }
     }
 
     private func loadFollowState() async {
@@ -343,6 +371,7 @@ struct ZoneDetailView: View {
         teamLoading = true
         if let fetched = try? await TeamZoneService.shared.fetch(topicId: topicId, forceRefresh: force) {
             teamEntry = fetched
+            ZoneMemo.shared.store(fetched, for: topicId)
             if !fetched.header.logoLink.isEmpty {
                 pinnedStore.updateMetadata(topicId: topicId, name: resolvedName, logo: resolvedLogo)
             }
@@ -365,6 +394,9 @@ struct ZoneDetailView: View {
             }
             lists[s] = page.posts.unique(by: \.tid)
             cursors[s] = page.nextCursor
+            if s == .reply {
+                ZoneMemo.shared.storeFirstPage(topicId, detail: page.zoneDetail, posts: lists[s] ?? [], cursor: page.nextCursor)
+            }
         } catch {}
         loadingSorts.remove(s)
     }

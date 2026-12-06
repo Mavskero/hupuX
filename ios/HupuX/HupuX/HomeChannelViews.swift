@@ -5,7 +5,7 @@
 //  虎扑官方移动端首页视觉组件：
 //  - 顶部频道 Tab 栏（热榜 / 推荐 / NBA[默认] / 国际足球 / 英雄联盟 / ... + 右侧 ≡ 频道管理）
 //  - 一行一场比分卡（左队名+队标 | 赛事名 + 胜负分色比分 + 青色 JRs 评分 | 右队标+队名 + 查看近期N场热门比赛）
-//  - 精简快捷按钮行（赛程 / 数据 / 主队；已去掉小游戏、AI工坊与 NBA游戏按钮）
+//  - 精简快捷按钮行（赛程 / 主队 / 数据；已去掉小游戏、AI工坊与 NBA游戏按钮）
 //  - 官方移动端算法资讯行（蓝底「顶」标、标签、回复数、亮回复数、右侧缩略图）
 //  - 原生联赛赛程页、联赛数据榜（东西部战绩排行 + 球员数据榜）、主队选择器、频道管理页
 //
@@ -340,7 +340,7 @@ struct HomeTeamLogo: View {
     }
 }
 
-// MARK: - 快捷入口行（仅保留赛程 / 数据 / 主队等实用功能，去掉 AI工坊 与 NBA游戏）
+// MARK: - 快捷入口行（仅保留赛程 / 主队 / 数据等实用功能，去掉 AI工坊 与 NBA游戏）
 
 struct HomeShortcutRow: View {
     let channel: HomeChannel
@@ -362,6 +362,8 @@ struct HomeShortcutRow: View {
                     onOpenSchedule(.nba, "NBA 赛程")
                 }
 
+                favoriteTeamButton(league: "nba")
+
                 shortcutButton(
                     title: "数据",
                     icon: "chart.bar.fill",
@@ -369,8 +371,6 @@ struct HomeShortcutRow: View {
                 ) {
                     onOpenStats("nba", "NBA 数据")
                 }
-
-                favoriteTeamButton(league: "nba")
             }
             .padding(.vertical, 12)
             .padding(.horizontal, 12)
@@ -386,6 +386,8 @@ struct HomeShortcutRow: View {
                     onOpenSchedule(.cba, "CBA 赛程")
                 }
 
+                favoriteTeamButton(league: "cba")
+
                 shortcutButton(
                     title: "数据",
                     icon: "chart.bar.fill",
@@ -393,8 +395,6 @@ struct HomeShortcutRow: View {
                 ) {
                     onOpenStats("cba", "CBA 数据")
                 }
-
-                favoriteTeamButton(league: "cba")
             }
             .padding(.vertical, 12)
             .padding(.horizontal, 12)
@@ -530,6 +530,10 @@ struct HomeShortcutRow: View {
             } label: {
                 Label(fav == nil ? "设置主队" : "更换主队（当前：\(fav!.shortName)）", systemImage: "arrow.triangle.2.circlepath")
             }
+        }
+        // 主队专区（战绩卡、下一场比赛、第一页帖子）提前加载好，点进去直接显示。
+        .task(id: fav?.topicId) {
+            if let topicId = fav?.topicId { await ZoneMemo.shared.prefetch(topicId: topicId) }
         }
     }
 }
