@@ -296,6 +296,9 @@ struct MatchDetailView: View {
                                 .monospacedDigit()
                                 .foregroundStyle(rightWins ? Theme.textPrimary : Theme.textSecondary)
                         }
+                        // 比分永远一行；窄的时候让队名去省略。
+                        .lineLimit(1)
+                        .fixedSize()
                     } else {
                         Text("VS")
                             .font(Theme.font(20, weight: .heavy))
@@ -312,6 +315,7 @@ struct MatchDetailView: View {
                     }
                 }
                 .frame(minWidth: 104)
+                .layoutPriority(1)
                 teamColumn(logoUrl: rightLogo, name: rightName, tag: rightTag, isWinner: rightWins)
             }
 
@@ -1429,7 +1433,10 @@ struct MatchDetailView: View {
                             .font(Theme.font(26, weight: .heavy))
                             .monospacedDigit()
                             .foregroundStyle(Theme.textPrimary)
+                            .lineLimit(1)
+                            .fixedSize()
                             .frame(minWidth: 96)
+                            .layoutPriority(1)
                         teamColumn(logoUrl: hm.awayLogo, name: hm.awayName, tag: "客", isWinner: false)
                     }
                     if !hm.matchTime.isEmpty {

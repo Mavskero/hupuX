@@ -108,8 +108,11 @@ struct PostDetailView: View {
         Group {
             if let detail {
                 ScrollView {
+                    // 正文不放进懒加载：滚到评论深处时懒加载会把正文（网页）回收，往回翻时重建、重新排版，
+                    // 高度一变整页就跳一下。评论仍是懒加载。
+                    VStack(spacing: 8) {
+                    headerCard(detail).id(PostScrollTarget.body)
                     LazyVStack(spacing: 8) {
-                        headerCard(detail).id(PostScrollTarget.body)
                         commentsHeader(detail).id(PostScrollTarget.comments)
                         ForEach(Array(displayedComments.enumerated()), id: \.element.pid) { idx, c in
                             CommentCardView(
@@ -130,6 +133,7 @@ struct PostDetailView: View {
                         if loadingMoreComments { ProgressView().padding() }
                     }
                     .scrollTargetLayout()
+                    }
                     .padding(.vertical, 10)
                     .readableDetail()
                 }
@@ -505,6 +509,16 @@ struct CommentCardView: View {
     var onSubReplies: (() -> Void)? = nil
     @State private var viewerImage: ViewerImage?
 
+    /// 评论图片的显示大小（最大 160×200）：虎扑图片地址带原图尺寸（`_w_640_h_480`），没有就留 160×160。
+    static func commentImageSize(_ url: String) -> CGSize {
+        let maxSize = CGSize(width: 160, height: 200)
+        guard let match = url.firstMatch(of: /_w_(\d+)_h_(\d+)/),
+              let w = Double(match.1), let h = Double(match.2), w > 0, h > 0
+        else { return CGSize(width: 160, height: 160) }
+        let scale = min(maxSize.width / w, maxSize.height / h)
+        return CGSize(width: (w * scale).rounded(), height: (h * scale).rounded())
+    }
+
     /// 点头像/昵称进发言人主页（对齐安卓：有 puid 且是桌面版评论才能点）
     private var userRoute: ProfileRoute? {
         comment.authorPuid.isEmpty || comment.desktopPage <= 0 ? nil : .userSpace(uid: comment.authorPuid)
@@ -550,11 +564,13 @@ struct CommentCardView: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 ForEach(Array(parsed.images.enumerated()), id: \.offset) { _, url in
+                    // 图片先按地址里的原图尺寸留好位置：评论往回翻时会重建、图片重新加载，大小不变才不会把页面顶得跳。
+                    let box = Self.commentImageSize(url)
                     AsyncImage(url: URL(string: url)) { phase in
                         if case .success(let img) = phase { img.resizable().scaledToFit() }
                         else { Color.clear }
                     }
-                    .frame(maxWidth: 160, maxHeight: 200, alignment: .leading)
+                    .frame(width: box.width, height: box.height, alignment: .leading)
                     .clipShape(RoundedRectangle(cornerRadius: 6))
                     .contentShape(Rectangle())
                     .onTapGesture { viewerImage = ViewerImage(url) }
