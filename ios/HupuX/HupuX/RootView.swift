@@ -12,8 +12,8 @@ struct RootView: View {
             Tab("首页", systemImage: "house", value: .home) { HomeView() }
             Tab("发现", systemImage: "square.grid.2x2", value: .discover) { ZoneListView() }
             Tab("评分", systemImage: "star", value: .score) { ScoreView() }
+            // 底栏 / 右侧栏的按钮一律不显示角标；未读消息数只在「我的」页里的消息入口显示。
             Tab("我的", systemImage: "person", value: .profile) { ProfileView() }
-                .badge(session.unreadCount)
             Tab(value: .search, role: .search) { SearchView() } label: {
                 Label("搜索", systemImage: "magnifyingglass")
             }
