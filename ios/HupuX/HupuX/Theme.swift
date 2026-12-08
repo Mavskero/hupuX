@@ -38,13 +38,15 @@ final class ThemeSettings {
     func toggle() { amoled.toggle() }
 }
 
-/// 全局字体大小设置，持久化在 UserDefaults（支持 80% ~ 140% 无级调节与快捷档位）。
+/// 字体大小设置，持久化在 UserDefaults（80% ~ 140% 无级调节与快捷档位）。
+/// 标题（帖子列表和帖子页的标题）与正文（正文、评论和其余文字）各有一个比例。
 @MainActor
 @Observable
 final class FontSettings {
     static let shared = FontSettings()
 
     static let scaleKey = "app.fontScale.v1"
+    static let titleScaleKey = "app.titleFontScale.v1"
     static let defaultScale: Double = 1.0
     static let range: ClosedRange<Double> = 0.80...1.40
     static let step: Double = 0.05
@@ -63,6 +65,7 @@ final class FontSettings {
         Preset(id: "xxlarge", title: "超大", scale: 1.40)
     ]
 
+    /// 正文比例（正文、评论和界面其余文字）。
     var scale: Double {
         didSet {
             let clamped = Self.clamped(scale)
@@ -74,12 +77,26 @@ final class FontSettings {
         }
     }
 
-    private init() {
-        if let stored = UserDefaults.standard.object(forKey: Self.scaleKey) as? NSNumber {
-            self.scale = Self.clamped(stored.doubleValue)
-        } else {
-            self.scale = Self.defaultScale
+    /// 标题比例（帖子列表和帖子页的标题）。
+    var titleScale: Double {
+        didSet {
+            let clamped = Self.clamped(titleScale)
+            if clamped != titleScale {
+                titleScale = clamped
+                return
+            }
+            UserDefaults.standard.set(clamped, forKey: Self.titleScaleKey)
         }
+    }
+
+    private init() {
+        let defaults = UserDefaults.standard
+        let body = (defaults.object(forKey: Self.scaleKey) as? NSNumber).map { Self.clamped($0.doubleValue) }
+            ?? Self.defaultScale
+        self.scale = body
+        // 以前只有一个比例：标题先沿用它，升级后看起来不变。
+        self.titleScale = (defaults.object(forKey: Self.titleScaleKey) as? NSNumber).map { Self.clamped($0.doubleValue) }
+            ?? body
     }
 
     static func clamped(_ value: Double) -> Double {
@@ -89,14 +106,14 @@ final class FontSettings {
     }
 
     var isDefault: Bool {
-        abs(scale - Self.defaultScale) < 0.001
+        abs(scale - Self.defaultScale) < 0.001 && abs(titleScale - Self.defaultScale) < 0.001
     }
 
-    var percentText: String {
+    static func percentText(_ scale: Double) -> String {
         "\(Int((scale * 100).rounded()))%"
     }
 
-    var labelText: String {
+    static func labelText(_ scale: Double) -> String {
         switch scale {
         case ..<0.93: "偏小"
         case ..<1.05: "标准"
@@ -120,6 +137,7 @@ final class FontSettings {
 
     func reset() {
         scale = Self.defaultScale
+        titleScale = Self.defaultScale
     }
 }
 
@@ -141,6 +159,18 @@ enum Theme {
         design: Font.Design = .default
     ) -> Font {
         .system(size: scaled(size), weight: weight, design: design)
+    }
+
+    /// 标题字号：按「标题」比例缩放（帖子列表和帖子页的标题用它）。
+    @MainActor
+    static func titleScaled(_ size: CGFloat) -> CGFloat {
+        let raw = size * CGFloat(FontSettings.shared.titleScale)
+        return (raw * 2).rounded() / 2
+    }
+
+    @MainActor
+    static func titleFont(_ size: CGFloat, weight: Font.Weight = .regular) -> Font {
+        .system(size: titleScaled(size), weight: weight)
     }
 
     // 品牌强调色（两种主题都用红，小面积）

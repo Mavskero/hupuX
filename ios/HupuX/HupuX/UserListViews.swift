@@ -251,7 +251,7 @@ struct UserSpaceView: View {
 private func threadRow(title: String, topic: String, replies: Int32, lights: Int32) -> some View {
     VStack(alignment: .leading, spacing: 8) {
         Text(title)
-            .font(Theme.font(15))
+            .font(Theme.titleFont(15))
             .foregroundStyle(Theme.textPrimary)
             .lineLimit(2)
             .frame(maxWidth: .infinity, alignment: .leading)

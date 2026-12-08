@@ -577,6 +577,10 @@ actor HomeFeedService {
 
         let anchorId = schedule.anchorMatchId
         let targetIndex: Int = {
+            // 过了 0 点，当天有比赛就显示当天的（虎扑的锚点要到当天第一场开打前后才换过来）。
+            if let idx = MatchDayPick.todayIndex(days, where: Self.isValidVersusMatch) {
+                return idx
+            }
             if !anchorId.isEmpty,
                let idx = days.firstIndex(where: { $0.matches.contains { $0.matchId == anchorId } }) {
                 return idx
@@ -618,7 +622,7 @@ actor HomeFeedService {
 
         // 先用 match-api 的英超/欧冠（字段最完整，带 scoreCountText 与评分业务键）
         for sched in [await eplSchedule, await uclSchedule].compactMap({ $0 }) {
-            let targetDay = sched.days.first { day in
+            let targetDay = MatchDayPick.todayIndex(sched.days, where: Self.isValidVersusMatch).map { sched.days[$0] } ?? sched.days.first { day in
                 !sched.anchorMatchId.isEmpty && day.matches.contains { $0.matchId == sched.anchorMatchId }
             } ?? sched.days.first(where: \.isToday) ?? sched.days.last
             if let targetDay {
@@ -650,7 +654,7 @@ actor HomeFeedService {
         for tag in tags {
             guard let sched = try? await Deps.shared.matchScraper.fetchSchedule(tag: tag) else { continue }
             // 从最近日期往前找真实两队对阵（排除「讨论室-休赛期」等空队名占位项）
-            let anchorIdx = sched.days.firstIndex { day in
+            let anchorIdx = MatchDayPick.todayIndex(sched.days, where: Self.isValidVersusMatch) ?? sched.days.firstIndex { day in
                 !sched.anchorMatchId.isEmpty && day.matches.contains { $0.matchId == sched.anchorMatchId }
             } ?? (sched.days.count - 1)
 
@@ -1022,5 +1026,22 @@ actor LeagueStatsService {
         req.setValue("zh-CN,zh;q=0.9", forHTTPHeaderField: "Accept-Language")
         let (data, _) = try await URLSession.shared.data(for: req)
         return String(data: data, encoding: .utf8) ?? ""
+    }
+}
+
+
+/// 赛程里「今天」那一天：按本机日期（`MatchDay.date` 是 yyyy-MM-dd）找，找不到再看虎扑标的「今天」。
+enum MatchDayPick {
+    static func todayString(_ now: Date = Date()) -> String {
+        let c = Calendar.current.dateComponents([.year, .month, .day], from: now)
+        return String(format: "%04d-%02d-%02d", c.year ?? 0, c.month ?? 0, c.day ?? 0)
+    }
+
+    /// 今天且有符合条件的比赛时返回它的下标。
+    static func todayIndex(_ days: [MatchDay], where valid: (MatchItem) -> Bool = { _ in true }) -> Int? {
+        let today = todayString()
+        let idx = days.firstIndex(where: { $0.date == today }) ?? days.firstIndex(where: \.isToday)
+        guard let idx, days[idx].matches.contains(where: valid) else { return nil }
+        return idx
     }
 }

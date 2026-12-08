@@ -551,9 +551,9 @@ struct HomeNewsRow: View {
         HStack(alignment: .top, spacing: cardStyle ? 10 : 12) {
             VStack(alignment: .leading, spacing: 8) {
                 Text(item.title)
-                    .font(Theme.font(cardStyle ? 15 : 16, weight: .medium))
+                    .font(Theme.titleFont(cardStyle ? 15 : 16, weight: .medium))
                     .foregroundStyle(Theme.textPrimary)
-                    .lineSpacing(Theme.scaled(3))
+                    .lineSpacing(Theme.titleScaled(3))
                     .lineLimit(3)
                     .multilineTextAlignment(.leading)
 
@@ -740,7 +740,9 @@ struct HomeLeagueScheduleView: View {
             let s = try await Deps.shared.matchScraper.fetchSchedule(tag: tag)
             schedule = s
             if scrollPos == nil {
-                if !s.anchorMatchId.isEmpty,
+                if let idx = MatchDayPick.todayIndex(s.days) {
+                    scrollPos = s.days[idx].date
+                } else if !s.anchorMatchId.isEmpty,
                    let d = s.days.first(where: { $0.matches.contains { $0.matchId == s.anchorMatchId } }) {
                     scrollPos = d.date
                 } else {

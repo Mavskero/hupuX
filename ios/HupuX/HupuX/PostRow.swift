@@ -128,9 +128,9 @@ struct PostRow: View {
 
     private func title(lines: Int) -> some View {
         Text(post.title)
-            .font(Theme.font(15))
+            .font(Theme.titleFont(15))
             .foregroundStyle(Theme.textPrimary)
-            .lineSpacing(Theme.scaled(4))
+            .lineSpacing(Theme.titleScaled(4))
             .lineLimit(lines)
             .multilineTextAlignment(.leading)
     }

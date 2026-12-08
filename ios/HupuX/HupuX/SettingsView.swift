@@ -96,12 +96,6 @@ struct SettingsView: View {
                     Text("字体大小")
                         .font(Theme.font(16, weight: .bold))
                         .foregroundStyle(Theme.textPrimary)
-                    Text("\(fontSettings.labelText) · \(fontSettings.percentText)")
-                        .font(Theme.font(12, weight: .medium).monospacedDigit())
-                        .foregroundStyle(fontSettings.isDefault ? Theme.textSecondary : Theme.red)
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 2)
-                        .background(fontSettings.isDefault ? Theme.appBg : Theme.red.opacity(0.1), in: Capsule())
                     Spacer()
                     if !fontSettings.isDefault {
                         Button("恢复默认") {
@@ -112,13 +106,13 @@ struct SettingsView: View {
                     }
                 }
 
-                // 实时效果预览框
+                // 实时效果预览框：标题用标题字号，下面两行用正文字号
                 VStack(alignment: .leading, spacing: 6) {
                     Text("三后卫实验：文班亚马需要一个帮手，而马刺给了他三个")
-                        .font(Theme.font(16, weight: .medium))
+                        .font(Theme.titleFont(16, weight: .medium))
                         .foregroundStyle(Theme.textPrimary)
-                        .lineSpacing(Theme.scaled(3))
-                    Text("这里是帖子正文与亮评阅读预览，拖动下方滑块可实时调整全应用字号。")
+                        .lineSpacing(Theme.titleScaled(3))
+                    Text("这里是帖子正文与亮评阅读预览，拖动下方滑块可实时调整字号。")
                         .font(Theme.font(14))
                         .foregroundStyle(Theme.textSecondary)
                         .lineSpacing(Theme.scaled(2))
@@ -130,28 +124,17 @@ struct SettingsView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(Theme.appBg, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
 
-                HStack(spacing: 10) {
-                    Text("A")
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(Theme.textSecondary)
-                    Slider(
-                        value: $fontSettings.scale,
-                        in: FontSettings.range,
-                        step: FontSettings.step
-                    )
-                    .tint(Theme.red)
-                    .accessibilityLabel("字体大小比例")
-                    .accessibilityValue(fontSettings.percentText)
-                    Text("A")
-                        .font(.system(size: 21, weight: .bold))
-                        .foregroundStyle(Theme.textPrimary)
-                }
+                fontScaleRow("标题", value: $fontSettings.titleScale)
+                fontScaleRow("正文", value: $fontSettings.scale)
 
+                // 快捷档位同时设标题和正文
                 HStack(spacing: 8) {
                     ForEach(FontSettings.presets) { preset in
                         let selected = abs(fontSettings.scale - preset.scale) < 0.01
+                            && abs(fontSettings.titleScale - preset.scale) < 0.01
                         Button {
                             fontSettings.scale = preset.scale
+                            fontSettings.titleScale = preset.scale
                         } label: {
                             Text(preset.title)
                                 .font(Theme.font(12, weight: selected ? .bold : .medium))
@@ -164,9 +147,38 @@ struct SettingsView: View {
                     }
                 }
 
-                Text("调节范围 80% – 140%，实时应用于首页资讯、帖子列表、正文、评论、赛程与专区页面，默认 100%。")
+                Text("调节范围 80% – 140%，默认 100%。标题：首页、专区、列表和帖子页的帖子标题；正文：帖子正文、评论和其余文字。档位按钮同时设置两者。")
                     .font(Theme.font(12))
                     .foregroundStyle(Theme.textTertiary)
+            }
+        }
+    }
+
+    private func fontScaleRow(_ name: String, value: Binding<Double>) -> some View {
+        let isDefault = abs(value.wrappedValue - FontSettings.defaultScale) < 0.001
+        return VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 8) {
+                Text(name)
+                    .font(Theme.font(14, weight: .semibold))
+                    .foregroundStyle(Theme.textPrimary)
+                Text("\(FontSettings.labelText(value.wrappedValue)) · \(FontSettings.percentText(value.wrappedValue))")
+                    .font(Theme.font(12, weight: .medium).monospacedDigit())
+                    .foregroundStyle(isDefault ? Theme.textSecondary : Theme.red)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 2)
+                    .background(isDefault ? Theme.appBg : Theme.red.opacity(0.1), in: Capsule())
+            }
+            HStack(spacing: 10) {
+                Text("A")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(Theme.textSecondary)
+                Slider(value: value, in: FontSettings.range, step: FontSettings.step)
+                    .tint(Theme.red)
+                    .accessibilityLabel("\(name)字体大小比例")
+                    .accessibilityValue(FontSettings.percentText(value.wrappedValue))
+                Text("A")
+                    .font(.system(size: 21, weight: .bold))
+                    .foregroundStyle(Theme.textPrimary)
             }
         }
     }

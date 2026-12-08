@@ -10,6 +10,7 @@
 //  - 各分区推荐流直连虎扑官方移动端算法接口，支持下拉刷新与无限上拉加载
 //
 
+import Combine
 import Observation
 import SwiftUI
 import Shared
@@ -203,10 +204,17 @@ final class HomeChannelStore {
 
     // MARK: 分频道隔离赛程
 
+    /// 日期变了：已取的比分都算过期，各频道下次显示时重取。
+    func expireMatchBundles() {
+        matchFetchTimes.removeAll()
+    }
+
     func refreshMatchesIfNeeded(_ channel: HomeChannel, force: Bool) async {
         guard channel.hasLeagueMatches else { return }
         guard !matchFetching.contains(channel) else { return }
-        if !force, let last = matchFetchTimes[channel], Date().timeIntervalSince(last) < 120 {
+        // 过了 0 点就重新取（换成当天的比赛），不受 2 分钟间隔限制。
+        if !force, let last = matchFetchTimes[channel], Date().timeIntervalSince(last) < 120,
+           Calendar.current.isDateInToday(last) {
             return
         }
         matchFetching.insert(channel)
@@ -674,6 +682,13 @@ struct HomeView: View {
         .onChange(of: scenePhase) {
             if scenePhase == .active && selectedChannel.hasLeagueMatches {
                 Task { await store.refreshMatchesIfNeeded(selectedChannel, force: false) }
+            }
+        }
+        // 0 点（日期变了）换成当天的比赛：当前频道马上重取，其他频道下次打开时重取。
+        .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged).receive(on: RunLoop.main)) { _ in
+            store.expireMatchBundles()
+            if selectedChannel.hasLeagueMatches {
+                Task { await store.refreshMatchesIfNeeded(selectedChannel, force: true) }
             }
         }
         .onChange(of: selectedChannel) { _, channel in

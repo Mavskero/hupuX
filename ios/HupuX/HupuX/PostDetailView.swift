@@ -238,8 +238,8 @@ struct PostDetailView: View {
                     .padding(.bottom, 10)
             }
             Text(post.title)
-                .font(Theme.font(18, weight: .bold)).foregroundStyle(Theme.textPrimary)
-                .lineSpacing(Theme.scaled(5)).fixedSize(horizontal: false, vertical: true)
+                .font(Theme.titleFont(18, weight: .bold)).foregroundStyle(Theme.textPrimary)
+                .lineSpacing(Theme.titleScaled(5)).fixedSize(horizontal: false, vertical: true)
                 .padding(.bottom, 14)
 
             HStack(spacing: 10) {
@@ -639,6 +639,7 @@ struct SubRepliesView: View {
     @Environment(AppRouter.self) private var router
     @State private var replies: [Comment] = []
     @State private var loading = true
+    @State private var failed = false
 
     private var parent: Comment { route.comment }
 
@@ -656,6 +657,12 @@ struct SubRepliesView: View {
 
                 if loading {
                     ProgressView().padding()
+                } else if replies.isEmpty && failed {
+                    Button {
+                        Task { await load() }
+                    } label: {
+                        Text("回复加载失败，点此重试").font(Theme.font(13)).foregroundStyle(Theme.red).padding()
+                    }
                 } else if replies.isEmpty {
                     Text("暂无回复").font(Theme.font(13)).foregroundStyle(Theme.textTertiary).padding()
                 } else {
@@ -683,17 +690,27 @@ struct SubRepliesView: View {
     }
 
     private func load() async {
-        do {
-            if route.useDesktop {
-                replies = try await Deps.shared.desktopScraper.fetchDesktopSubReplies(
-                    tid: route.tid, parentPid: route.parentPid
-                )
-            } else {
-                replies = try await Deps.shared.hupuScraper.fetchSubReplies(
-                    tid: route.tid, parentPid: route.parentPid
-                )
+        loading = true
+        failed = false
+        // 移动版和桌面版两个接口都能拿到楼中楼（桌面版不登录也行）：先用本来的那个，拿不到再换另一个。
+        let sources: [() async throws -> [Comment]] = [
+            { try await Deps.shared.hupuScraper.fetchSubReplies(tid: route.tid, parentPid: route.parentPid) },
+            { try await Deps.shared.desktopScraper.fetchDesktopSubReplies(tid: route.tid, parentPid: route.parentPid) }
+        ]
+        var anyError = false
+        for fetch in route.useDesktop ? sources.reversed() : sources {
+            do {
+                let list = try await fetch()
+                if !list.isEmpty {
+                    replies = list
+                    loading = false
+                    return
+                }
+            } catch {
+                anyError = true
             }
-        } catch {}
+        }
+        failed = anyError || parent.replyCount > 0
         loading = false
     }
 }

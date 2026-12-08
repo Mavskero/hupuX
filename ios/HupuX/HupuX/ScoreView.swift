@@ -181,6 +181,8 @@ struct ScoreView: View {
 
     /// 虎扑给的锚点那场比赛所在的日期；没给时退回第一个「今天」
     private func anchorDay(_ s: MatchSchedule) -> String? {
+        // 当天有比赛就停在当天（0 点一过就换）
+        if let idx = MatchDayPick.todayIndex(s.days) { return s.days[idx].date }
         if !s.anchorMatchId.isEmpty && s.anchorMatchId != "0",
            let d = s.days.first(where: { $0.matches.contains { $0.matchId == s.anchorMatchId } }) {
             return d.date
@@ -415,6 +417,9 @@ struct ScoreItemView: View {
     @State private var hasMore = false
     @State private var totalComments: Int64 = 0
     @State private var loadingMore = false
+    /// 评论排序：热度（默认，先放点亮最多的一组，再接按时间的）或最新
+    @AppStorage("score.commentSort.hot") private var sortByHot = true
+    @State private var commentsGeneration = 0
 
     @State private var submitting = false
     @State private var showRating = false
@@ -433,9 +438,14 @@ struct ScoreItemView: View {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 8) {
                         header(detail)
-                        Text(totalComments > 0 ? "评论 \(totalComments)" : "评论")
-                            .font(Theme.font(14, weight: .bold)).foregroundStyle(Theme.textPrimary)
-                            .padding(.horizontal, 20).padding(.top, 8)
+                        HStack(spacing: 6) {
+                            Text(totalComments > 0 ? "评论 \(totalComments)" : "评论")
+                                .font(Theme.font(14, weight: .bold)).foregroundStyle(Theme.textPrimary)
+                            Spacer()
+                            sortChip("热度", hot: true)
+                            sortChip("最新", hot: false)
+                        }
+                        .padding(.horizontal, 20).padding(.top, 8)
                         if comments.isEmpty && !loadingMore {
                             Text("还没有评论，来说两句").font(Theme.font(13)).foregroundStyle(Theme.textTertiary)
                                 .padding(.horizontal, 20).padding(.vertical, 20)
@@ -578,13 +588,40 @@ struct ScoreItemView: View {
         }
     }
 
+    private func sortChip(_ title: String, hot: Bool) -> some View {
+        let selected = sortByHot == hot
+        return Button {
+            guard !selected else { return }
+            sortByHot = hot
+            Task { await loadComments(reset: true) }
+        } label: {
+            Text(title)
+                .font(Theme.font(12, weight: selected ? .bold : .medium))
+                .foregroundStyle(selected ? .white : Theme.textSecondary)
+                .padding(.horizontal, 10).padding(.vertical, 4)
+                .background(selected ? Theme.red : Theme.cardBg, in: Capsule())
+        }
+        .buttonStyle(.plain)
+    }
+
     private func loadComments(reset: Bool) async {
-        guard !loadingMore, reset || hasMore else { return }
+        guard reset || (!loadingMore && hasMore) else { return }
+        if reset { commentsGeneration += 1 }
+        let generation = commentsGeneration
         loadingMore = true
-        if let page = try? await scraper.fetchComments(bizType: bizType, bizNo: bizNo,
-                                                       cursor: reset ? 0 : cursor, earliest: false) {
+        // 热度：先放点亮最多的一组，后面接按时间的（去掉重复的）
+        var hottest: [ScoreComment] = []
+        if reset && sortByHot {
+            hottest = (try? await scraper.fetchHottestComments(bizType: bizType, bizNo: bizNo)) ?? []
+        }
+        let page = try? await scraper.fetchComments(bizType: bizType, bizNo: bizNo,
+                                                    cursor: reset ? 0 : cursor, earliest: false)
+        // 换了排序（重新加载）后，旧的那次请求的结果不要了
+        guard generation == commentsGeneration else { return }
+        if let page {
             if reset {
-                comments = page.comments
+                let top = Set(hottest.map(\.commentId))
+                comments = hottest + page.comments.filter { !top.contains($0.commentId) }
             } else {
                 let existing = Set(comments.map(\.commentId))
                 comments += page.comments.filter { !existing.contains($0.commentId) }

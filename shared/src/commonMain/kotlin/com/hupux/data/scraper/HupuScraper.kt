@@ -526,13 +526,45 @@ class HupuScraper(private val client: HttpClient) {
     /** 获取指定评论的子回复列表 */
     @Throws(Exception::class)
     suspend fun fetchSubReplies(tid: String, parentPid: String): List<Comment> {
-        val url = "$BASE_URL/api/v2/reply/sub_list/$tid?pid=$parentPid&page=1&size=20"
-        val body = client.get(url) {
-            header("User-Agent", "Mozilla/5.0 (Linux; Android 12; Pixel 6) AppleWebKit/537.36")
-        }.bodyAsText()
-        val root = parseJsonObject(body)
-        val list = root.obj("data")?.arr("list") ?: return emptyList()
-        return list.map { parseComment(it.obj) }
+        // 旧的 /api/v2/reply/sub_list 已失效（返回 400）。移动网页现在用 bbs-reply-detail：
+        // 每页 20 条，nextPage=1 时用本页最后一条的 pid 作 maxpid 取下一页。
+        val out = mutableListOf<Comment>()
+        var maxPid: String? = null
+        repeat(15) {
+            val url = "$BASE_URL/api/v2/bbs-reply-detail/$tid-$parentPid" + (maxPid?.let { "?maxpid=$it" } ?: "")
+            val body = client.get(url) {
+                header("User-Agent", "Mozilla/5.0 (Linux; Android 12; Pixel 6) AppleWebKit/537.36")
+            }.bodyAsText()
+            val data = parseJsonObject(body).obj("data") ?: return out
+            val replies = data.arr("replies") ?: return out
+            val page = replies.map { parseReplyDetail(it.obj) }
+            out += page
+            val last = page.lastOrNull()?.pid
+            if ((data.int_("nextPage") ?: 0) == 0 || last.isNullOrEmpty() || last == maxPid) return out
+            maxPid = last
+        }
+        return out
+    }
+
+    /** bbs-reply-detail 里的一条回复（字段和 reply/list 不同：数字型 pid/lights/replies、lz、user.createDt）。 */
+    private fun parseReplyDetail(o: JsonObject): Comment {
+        val user = o.obj("user")
+        val quote = o.obj("quote")
+        return Comment(
+            pid = o.str("pid") ?: "",
+            username = user?.str("username") ?: "",
+            avatar = user?.str("header") ?: "",
+            content = o.str("content") ?: "",
+            lights = o.int_("lights") ?: o.int_("allLightCount") ?: 0,
+            replyCount = o.int_("replies") ?: 0,
+            time = user?.str("createDt") ?: o.str("createDt") ?: "",
+            location = o.str("location") ?: "",
+            isAuthor = o.bool_("lz") ?: false,
+            authorPuid = user?.str("puid") ?: "",
+            quoteUsername = quote?.str("username") ?: quote?.obj("user")?.str("username"),
+            quoteContent = quote?.str("content"),
+            quotePid = quote?.str("pid")
+        )
     }
 
     @Throws(Exception::class)

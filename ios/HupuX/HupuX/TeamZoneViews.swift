@@ -351,7 +351,7 @@ struct TeamNewsTabContent: View {
                         HStack(alignment: .top, spacing: 12) {
                             VStack(alignment: .leading, spacing: 8) {
                                 Text(item.title)
-                                    .font(Theme.font(15, weight: .medium))
+                                    .font(Theme.titleFont(15, weight: .medium))
                                     .foregroundStyle(Theme.textPrimary)
                                     .lineLimit(3)
                                     .multilineTextAlignment(.leading)

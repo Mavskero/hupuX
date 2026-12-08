@@ -1411,6 +1411,19 @@ class HupuMatchScraper(
         return writeWithVersionHealing(path, body, BASE_WRITE_VERSION)
     }
 
+    /**
+     * 「最亮」评论（网页版评分页顶上那一组，约 50 条），按点亮数从高到低。不分页。
+     * 列表接口本身没有按热度排的参数（网页的「最亮」排序要登录），所以热度排序先放这一组，再接按时间的列表。
+     */
+    @Throws(Exception::class)
+    suspend fun fetchHottestComments(bizType: String, bizNo: String): List<ScoreComment> {
+        val body = authGet(
+            "$COMMENT_API/list/primarySingleRow/hottest?outBizType=$bizType&outBizNo=$bizNo&clientCode=&cid="
+        )
+        val list = parseJsonObject(body).arr("data") ?: return emptyList()
+        return list.mapNotNull { parseComment(it.obj) }.sortedByDescending { it.lightCount }
+    }
+
     /** 拉取评论列表。[cursor] 传上一页返回的 cursor 继续翻页；[earliest] 为按时间正序 */
     @Throws(Exception::class)
     suspend fun fetchComments(
