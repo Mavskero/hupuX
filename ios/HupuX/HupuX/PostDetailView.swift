@@ -108,34 +108,36 @@ struct PostDetailView: View {
         Group {
             if let detail {
                 ScrollView {
-                    // 正文不放进懒加载：滚到评论深处时懒加载会把正文（网页）回收，往回翻时重建、重新排版，
-                    // 高度一变整页就跳一下。评论仍是懒加载。
+                    // 评论不用懒加载：懒加载只能估算没显示过的评论有多高，滚动中边算边改，页面就一跳一跳；
+                    // 快速滑到底时按估算的高度留了一大截空白。评论是一页页加载的，全部实排也不慢。
                     VStack(spacing: 8) {
-                    headerCard(detail).id(PostScrollTarget.body)
-                    LazyVStack(spacing: 8) {
-                        commentsHeader(detail).id(PostScrollTarget.comments)
-                        ForEach(Array(displayedComments.enumerated()), id: \.element.pid) { idx, c in
-                            CommentCardView(
-                                comment: c,
-                                isLiked: likedPids.contains(c.pid),
-                                onLike: canInteract ? { Task { await toggleLike(c) } } : nil,
-                                onReply: canInteract && c.desktopPage > 0 ? { replyTarget = c; showReply = true } : nil,
-                                onSubReplies: c.replyCount > 0 ? { openSubReplies(c) } : nil
-                            )
-                            .padding(.horizontal, 14)
-                            .id(PostScrollTarget.comment(c.pid))
-                            .onAppear {
-                                if sortMode == 0 && idx >= displayedComments.count - 3 {
-                                    Task { await loadMoreComments() }
-                                }
+                        headerCard(detail).id(PostScrollTarget.body)
+                        VStack(spacing: 8) {
+                            commentsHeader(detail).id(PostScrollTarget.comments)
+                            ForEach(displayedComments, id: \.pid) { c in
+                                CommentRow(
+                                    comment: c,
+                                    isLiked: likedPids.contains(c.pid),
+                                    onLike: canInteract ? { Task { await toggleLike(c) } } : nil,
+                                    onReply: canInteract && c.desktopPage > 0 ? { replyTarget = c; showReply = true } : nil,
+                                    onSubReplies: c.replyCount > 0 ? { openSubReplies(c) } : nil
+                                )
+                                .equatable()
+                                .padding(.horizontal, 14)
+                                .id(PostScrollTarget.comment(c.pid))
                             }
+                            if loadingMoreComments { ProgressView().padding() }
                         }
-                        if loadingMoreComments { ProgressView().padding() }
-                    }
-                    .scrollTargetLayout()
+                        .scrollTargetLayout()
                     }
                     .padding(.vertical, 10)
                     .readableDetail()
+                }
+                // 离底部不到 1200pt 就加载下一页（评论数变了还在底部附近就接着加载）。
+                .onScrollGeometryChange(for: Int.self) { g in
+                    g.contentSize.height - g.visibleRect.maxY < 1200 ? comments.count : -1
+                } action: { _, count in
+                    if count >= 0 && sortMode == 0 { Task { await loadMoreComments() } }
                 }
                 .scrollPosition(id: $scrollPosition)
                 .background(Theme.appBg)
@@ -501,6 +503,27 @@ struct ReplySheet: View {
 
 // MARK: - 评论卡片
 
+/// 评论行：父视图每次刷新（滚动位置变了、点了赞）都会重建所有行，闭包又没法比较；
+/// 这里只比较真正影响显示的东西，没变的行就不重算。
+struct CommentRow: View, Equatable {
+    let comment: Comment
+    var isLiked: Bool = false
+    var onLike: (() -> Void)? = nil
+    var onReply: (() -> Void)? = nil
+    var onSubReplies: (() -> Void)? = nil
+
+    static func == (a: Self, b: Self) -> Bool {
+        a.comment === b.comment && a.isLiked == b.isLiked
+            && (a.onLike == nil) == (b.onLike == nil)
+            && (a.onReply == nil) == (b.onReply == nil)
+            && (a.onSubReplies == nil) == (b.onSubReplies == nil)
+    }
+
+    var body: some View {
+        CommentCardView(comment: comment, isLiked: isLiked, onLike: onLike, onReply: onReply, onSubReplies: onSubReplies)
+    }
+}
+
 struct CommentCardView: View {
     let comment: Comment
     var isLiked: Bool = false
@@ -550,16 +573,19 @@ struct CommentCardView: View {
                 if let quote = comment.quoteContent, !quote.isEmpty {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("@\(comment.quoteUsername ?? "")").font(Theme.font(12, weight: .medium)).foregroundStyle(Theme.red)
-                        Text(HTMLText.plain(quote)).font(Theme.font(13)).foregroundStyle(Theme.textSecondary)
+                        Text(HTMLText.plain(quote)).font(Theme.commentFont(14)).foregroundStyle(Theme.textSecondary)
+                            .lineSpacing(Theme.commentScaled(3))
                     }
                     .padding(.horizontal, 10).padding(.vertical, 7)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .background(Theme.appBg).clipShape(RoundedRectangle(cornerRadius: 8))
                 }
 
-                let parsed = HTMLText.parse(comment.content)
+                let parsed = HTMLText.parseCached(comment.content)
                 if !parsed.text.isEmpty {
-                    Text(parsed.text).font(Theme.font(14)).foregroundStyle(Theme.textPrimary)
+                    // 评论正文默认和主楼正文一样大（15），行距也接近主楼；字号跟「评论」比例走。
+                    Text(parsed.text).font(Theme.commentFont(15)).foregroundStyle(Theme.textPrimary)
+                        .lineSpacing(Theme.commentScaled(5))
                         .fixedSize(horizontal: false, vertical: true)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
@@ -570,7 +596,7 @@ struct CommentCardView: View {
                         if case .success(let img) = phase { img.resizable().scaledToFit() }
                         else { Color.clear }
                     }
-                    .frame(width: box.width, height: box.height, alignment: .leading)
+                    .frame(width: box.width, height: box.height, alignment: .topLeading)
                     .clipShape(RoundedRectangle(cornerRadius: 6))
                     .contentShape(Rectangle())
                     .onTapGesture { viewerImage = ViewerImage(url) }
@@ -645,7 +671,8 @@ struct SubRepliesView: View {
 
     var body: some View {
         ScrollView {
-            LazyVStack(spacing: 10) {
+            // 不用懒加载，理由同帖子页（高度靠估算 → 滚动跳、底部留白）。
+            VStack(spacing: 10) {
                 CommentCardView(comment: parent)
                     .padding(.horizontal, 14).padding(.top, 10)
                 HStack {
@@ -721,6 +748,20 @@ enum HTMLText {
     private static let imgTag = #"(?i)<img(?:[^>"']|"[^"]*"|'[^']*')*>"#
 
     /// 拆出纯文本 + 图片 URL（评论正文用，图片单独用 AsyncImage 渲染）。
+    private final class Parsed { let text: String; let images: [String]
+        init(_ p: (text: String, images: [String])) { text = p.text; images = p.images } }
+    private nonisolated(unsafe) static let cache: NSCache<NSString, Parsed> = {
+        let c = NSCache<NSString, Parsed>(); c.countLimit = 2000; return c
+    }()
+
+    /// 同 `parse`，结果按内容缓存（评论行每次重建都要用）。
+    static func parseCached(_ html: String) -> (text: String, images: [String]) {
+        if let hit = cache.object(forKey: html as NSString) { return (hit.text, hit.images) }
+        let p = parse(html)
+        cache.setObject(Parsed(p), forKey: html as NSString)
+        return p
+    }
+
     static func parse(_ html: String) -> (text: String, images: [String]) {
         var images: [String] = []
         if let re = try? NSRegularExpression(pattern: "(?i)<img[^>]*src=[\"']([^\"']+)[\"']") {

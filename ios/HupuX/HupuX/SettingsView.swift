@@ -106,16 +106,20 @@ struct SettingsView: View {
                     }
                 }
 
-                // 实时效果预览框：标题用标题字号，下面两行用正文字号
+                // 实时效果预览框：标题、正文、评论各用自己的字号
                 VStack(alignment: .leading, spacing: 6) {
                     Text("三后卫实验：文班亚马需要一个帮手，而马刺给了他三个")
                         .font(Theme.titleFont(16, weight: .medium))
                         .foregroundStyle(Theme.textPrimary)
                         .lineSpacing(Theme.titleScaled(3))
-                    Text("这里是帖子正文与亮评阅读预览，拖动下方滑块可实时调整字号。")
-                        .font(Theme.font(14))
+                    Text("这里是主楼正文预览，拖动下方滑块可实时调整字号。")
+                        .font(Theme.font(15))
+                        .foregroundStyle(Theme.textPrimary)
+                        .lineSpacing(Theme.scaled(5))
+                    Text("这里是评论预览：库里回来后，队友的比赛专注度都不一样了")
+                        .font(Theme.commentFont(15))
                         .foregroundStyle(Theme.textSecondary)
-                        .lineSpacing(Theme.scaled(2))
+                        .lineSpacing(Theme.commentScaled(5))
                     Text("82 回复 · 25 亮回复")
                         .font(Theme.font(12))
                         .foregroundStyle(Theme.textTertiary)
@@ -126,15 +130,18 @@ struct SettingsView: View {
 
                 fontScaleRow("标题", value: $fontSettings.titleScale)
                 fontScaleRow("正文", value: $fontSettings.scale)
+                fontScaleRow("评论", value: $fontSettings.commentScale)
 
-                // 快捷档位同时设标题和正文
+                // 快捷档位同时设标题、正文和评论
                 HStack(spacing: 8) {
                     ForEach(FontSettings.presets) { preset in
                         let selected = abs(fontSettings.scale - preset.scale) < 0.01
                             && abs(fontSettings.titleScale - preset.scale) < 0.01
+                            && abs(fontSettings.commentScale - preset.scale) < 0.01
                         Button {
                             fontSettings.scale = preset.scale
                             fontSettings.titleScale = preset.scale
+                            fontSettings.commentScale = preset.scale
                         } label: {
                             Text(preset.title)
                                 .font(Theme.font(12, weight: selected ? .bold : .medium))
@@ -147,7 +154,7 @@ struct SettingsView: View {
                     }
                 }
 
-                Text("调节范围 80% – 140%，默认 100%。标题：首页、专区、列表和帖子页的帖子标题；正文：帖子正文、评论和其余文字。档位按钮同时设置两者。")
+                Text("调节范围 80% – 140%，默认 100%。标题：首页、专区、列表和帖子页的帖子标题；正文：主楼正文和其余文字；评论：评论和楼中楼回复的内容（默认和主楼正文一样大）。档位按钮同时设置三者。")
                     .font(Theme.font(12))
                     .foregroundStyle(Theme.textTertiary)
             }

@@ -39,7 +39,7 @@ final class ThemeSettings {
 }
 
 /// 字体大小设置，持久化在 UserDefaults（80% ~ 140% 无级调节与快捷档位）。
-/// 标题（帖子列表和帖子页的标题）与正文（正文、评论和其余文字）各有一个比例。
+/// 标题（帖子列表和帖子页的标题）、正文（主楼正文和其余文字）、评论（评论和楼中楼回复的正文）各有一个比例。
 @MainActor
 @Observable
 final class FontSettings {
@@ -47,6 +47,7 @@ final class FontSettings {
 
     static let scaleKey = "app.fontScale.v1"
     static let titleScaleKey = "app.titleFontScale.v1"
+    static let commentScaleKey = "app.commentFontScale.v1"
     static let defaultScale: Double = 1.0
     static let range: ClosedRange<Double> = 0.80...1.40
     static let step: Double = 0.05
@@ -65,7 +66,7 @@ final class FontSettings {
         Preset(id: "xxlarge", title: "超大", scale: 1.40)
     ]
 
-    /// 正文比例（正文、评论和界面其余文字）。
+    /// 正文比例（主楼正文和界面其余文字）。
     var scale: Double {
         didSet {
             let clamped = Self.clamped(scale)
@@ -89,6 +90,18 @@ final class FontSettings {
         }
     }
 
+    /// 评论比例（帖子评论、楼中楼回复的正文）。
+    var commentScale: Double {
+        didSet {
+            let clamped = Self.clamped(commentScale)
+            if clamped != commentScale {
+                commentScale = clamped
+                return
+            }
+            UserDefaults.standard.set(clamped, forKey: Self.commentScaleKey)
+        }
+    }
+
     private init() {
         let defaults = UserDefaults.standard
         let body = (defaults.object(forKey: Self.scaleKey) as? NSNumber).map { Self.clamped($0.doubleValue) }
@@ -96,6 +109,8 @@ final class FontSettings {
         self.scale = body
         // 以前只有一个比例：标题先沿用它，升级后看起来不变。
         self.titleScale = (defaults.object(forKey: Self.titleScaleKey) as? NSNumber).map { Self.clamped($0.doubleValue) }
+            ?? body
+        self.commentScale = (defaults.object(forKey: Self.commentScaleKey) as? NSNumber).map { Self.clamped($0.doubleValue) }
             ?? body
     }
 
@@ -106,7 +121,7 @@ final class FontSettings {
     }
 
     var isDefault: Bool {
-        abs(scale - Self.defaultScale) < 0.001 && abs(titleScale - Self.defaultScale) < 0.001
+        [scale, titleScale, commentScale].allSatisfy { abs($0 - Self.defaultScale) < 0.001 }
     }
 
     static func percentText(_ scale: Double) -> String {
@@ -138,6 +153,7 @@ final class FontSettings {
     func reset() {
         scale = Self.defaultScale
         titleScale = Self.defaultScale
+        commentScale = Self.defaultScale
     }
 }
 
@@ -171,6 +187,18 @@ enum Theme {
     @MainActor
     static func titleFont(_ size: CGFloat, weight: Font.Weight = .regular) -> Font {
         .system(size: titleScaled(size), weight: weight)
+    }
+
+    /// 评论字号：按「评论」比例缩放（帖子评论和楼中楼回复的正文）。
+    @MainActor
+    static func commentScaled(_ size: CGFloat) -> CGFloat {
+        let raw = size * CGFloat(FontSettings.shared.commentScale)
+        return (raw * 2).rounded() / 2
+    }
+
+    @MainActor
+    static func commentFont(_ size: CGFloat, weight: Font.Weight = .regular) -> Font {
+        .system(size: commentScaled(size), weight: weight)
     }
 
     // 品牌强调色（两种主题都用红，小面积）

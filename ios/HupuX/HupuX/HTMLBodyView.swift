@@ -58,6 +58,7 @@ struct HTMLBodyView: UIViewRepresentable {
         <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
         <style>
         body{display:flow-root;background:transparent;color:#1A1C2E;font-size:\(px)px;line-height:1.65;
+             font-family:-apple-system,"PingFang SC","Helvetica Neue",sans-serif;
              margin:0;padding:0;word-break:break-word}
         @media(prefers-color-scheme:dark){body{color:#EBEBF0}}
         p{margin:6px 0}a{color:#EA0E20}
