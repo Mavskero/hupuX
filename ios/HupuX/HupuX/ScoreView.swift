@@ -231,10 +231,17 @@ private struct MatchCard: View {
                 if match.isLive {
                     HStack(spacing: 4) {
                         Circle().fill(Theme.red).frame(width: 6, height: 6)
-                        Text(match.statusDesc.isEmpty ? "进行中" : match.statusDesc)
+                        Text(LiveMatchClockStore.shared.displayText(for: match.matchId, fallback: match.statusDesc))
                     }
-                    .font(Theme.font(12, weight: .bold))
+                    .font(Theme.font(12, weight: .bold).monospacedDigit())
                     .foregroundStyle(Theme.red)
+                    .task(id: "\(match.matchId)|\(match.status)|\(match.statusDesc)") {
+                        LiveMatchClockStore.shared.ensureClock(
+                            matchId: match.matchId,
+                            currentStatusDesc: match.statusDesc,
+                            isBasketball: match.isBasketball
+                        )
+                    }
                 } else {
                     Text(match.isFinished ? match.statusDesc
                          : Self.timeFmt.string(from: Date(timeIntervalSince1970: Double(match.startTimeMillis) / 1000)))

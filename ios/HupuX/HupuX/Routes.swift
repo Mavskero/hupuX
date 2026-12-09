@@ -15,6 +15,37 @@ struct HomeScheduleRoute: Hashable { let tag: MatchTag; let title: String }
 struct LeagueStatsRoute: Hashable { let league: String; let title: String }
 struct SettingsRoute: Hashable {}
 
+struct PlayerRoute: Hashable {
+    let playerId: String
+    let name: String
+    let league: String
+    let avatar: String
+    let teamName: String
+
+    init(
+        playerId: String,
+        name: String,
+        league: String = "NBA",
+        avatar: String = "",
+        teamName: String = ""
+    ) {
+        self.playerId = playerId
+        self.name = name
+        self.league = league.isEmpty ? "NBA" : league.uppercased()
+        self.avatar = avatar
+        self.teamName = teamName
+    }
+
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.playerId == rhs.playerId && lhs.league == rhs.league
+    }
+
+    func hash(into hasher: inout Hasher) {
+        hasher.combine(playerId)
+        hasher.combine(league)
+    }
+}
+
 struct SubRepliesRoute: Hashable {
     let tid: String
     let parentPid: String
@@ -58,13 +89,14 @@ enum AppRoute: Hashable {
     case subReplies(SubRepliesRoute)
     case profile(ProfileRoute)
     case score(ScoreRoute)
+    case player(PlayerRoute)
 
     /// 列表型容器路由（如专区、话题、联赛赛程、数据榜）：在 Duo 内屏模式下先占满主栏不分屏，点开内部帖子/比赛时再展开右侧阅读区。
     var isPrimaryContainer: Bool {
         switch self {
         case .zone, .topic, .homeSchedule, .leagueStats:
             return true
-        case .post, .settings, .subReplies, .profile, .score:
+        case .post, .settings, .subReplies, .profile, .score, .player:
             return false
         }
     }
@@ -72,7 +104,7 @@ enum AppRoute: Hashable {
     /// 左侧列表用于高亮当前打开条目的顶层详情路由。
     var isListSelectableDetail: Bool {
         switch self {
-        case .post, .score(.match), .profile, .settings:
+        case .post, .score(.match), .profile, .settings, .player:
             return true
         case .zone, .topic, .homeSchedule, .leagueStats, .subReplies, .score(.board), .score(.item):
             return false
@@ -94,6 +126,7 @@ extension SettingsRoute: AppRoutable { var appRoute: AppRoute { .settings(self) 
 extension SubRepliesRoute: AppRoutable { var appRoute: AppRoute { .subReplies(self) } }
 extension ProfileRoute: AppRoutable { var appRoute: AppRoute { .profile(self) } }
 extension ScoreRoute: AppRoutable { var appRoute: AppRoute { .score(self) } }
+extension PlayerRoute: AppRoutable { var appRoute: AppRoute { .player(self) } }
 
 struct AppRouteView: View {
     let route: AppRoute
@@ -135,6 +168,9 @@ struct AppRouteView: View {
             case .board(let t, let n): ScoreBoardView(bizType: t, bizNo: n)
             case .item(let t, let n):  ScoreItemView(bizType: t, bizNo: n)
             }
+        case .player(let r):
+            PlayerDetailView(route: r)
+                .id("\(r.playerId)|\(r.league)")
         }
     }
 }
@@ -153,6 +189,7 @@ extension View {
             .navigationDestination(for: SubRepliesRoute.self) { SubRepliesView(route: $0).listColumnInsets() }
             .navigationDestination(for: ProfileRoute.self) { AppRouteView(route: .profile($0)).listColumnInsets() }
             .navigationDestination(for: ScoreRoute.self) { AppRouteView(route: .score($0)).listColumnInsets() }
+            .navigationDestination(for: PlayerRoute.self) { PlayerDetailView(route: $0).id("\($0.playerId)|\($0.league)").listColumnInsets() }
     }
 
     /// In the list column beside an open reading pane, a page does not keep clear of the screen's trailing

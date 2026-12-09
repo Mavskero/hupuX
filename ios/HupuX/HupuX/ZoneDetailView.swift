@@ -237,7 +237,12 @@ struct ZoneDetailView: View {
             }
         case .players:
             if let entry = teamEntry {
-                TeamPlayersTabContent(players: entry.players, managers: entry.managers)
+                TeamPlayersTabContent(
+                    players: entry.players,
+                    managers: entry.managers,
+                    league: entry.league.uppercased(),
+                    teamName: entry.header.name
+                )
             }
         case .stats:
             if let entry = teamEntry {
@@ -245,7 +250,11 @@ struct ZoneDetailView: View {
             }
         case .salary:
             if let entry = teamEntry {
-                TeamSalaryTabContent(salary: entry.salary)
+                TeamSalaryTabContent(
+                    salary: entry.salary,
+                    league: entry.league.uppercased(),
+                    teamName: entry.header.name
+                )
             }
         case .info:
             if let entry = teamEntry {

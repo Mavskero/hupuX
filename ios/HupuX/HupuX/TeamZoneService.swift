@@ -85,6 +85,13 @@ nonisolated struct TeamScheduleMatch: Sendable, Hashable, Identifiable {
     var isLive: Bool { matchStatus == "INPROGRESS" || matchStatus == "LIVING" || matchStatus == "IN_PROGRESS" }
     var isUpcoming: Bool { !isFinished && !isLive }
 
+    var liveStatusText: String {
+        let f = frontStatusDesc.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !f.isEmpty && f != "进行中" { return f }
+        let c = matchStatusChinese.trimmingCharacters(in: .whitespacesAndNewlines)
+        return c.isEmpty ? "进行中" : c
+    }
+
     /// 头部卡片显示的比赛时间/日期标题，例如 "今天 10:30" 或 "12月5日 10:30"。
     var headerTimeText: String {
         let trimmed = frontStatusDesc.trimmingCharacters(in: .whitespacesAndNewlines)

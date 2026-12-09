@@ -20,10 +20,17 @@ struct PlayerShotTarget: Identifiable {
     let position: String
     let number: String
     let teamColorHex: String
+    let league: String
     let scoreBizType: String
     let scoreBizNo: String
 
-    init(matchId: String, player: BasketballPlayerBoxScore, teamName: String, teamColorHex: String) {
+    init(
+        matchId: String,
+        player: BasketballPlayerBoxScore,
+        teamName: String,
+        teamColorHex: String,
+        league: String = "NBA"
+    ) {
         self.id = "\(matchId):\(player.playerId)"
         self.matchId = matchId
         self.playerId = player.playerId
@@ -33,16 +40,17 @@ struct PlayerShotTarget: Identifiable {
         self.position = player.position
         self.number = player.number
         self.teamColorHex = teamColorHex
+        self.league = league.isEmpty ? "NBA" : league.uppercased()
         self.scoreBizType = player.scoreBizType
         self.scoreBizNo = player.scoreBizNo
     }
 
-    var hasScorePage: Bool { !scoreBizType.isEmpty && !scoreBizNo.isEmpty }
+    var hasPlayerDetail: Bool { !playerId.isEmpty }
 }
 
 struct PlayerShotSheet: View {
     let target: PlayerShotTarget
-    var onOpenScorePage: ((String, String) -> Void)? = nil
+    var onOpenPlayerDetail: ((PlayerRoute) -> Void)? = nil
 
     @State private var data: PlayerMatchShotData?
     @State private var loading = true
@@ -137,55 +145,69 @@ struct PlayerShotSheet: View {
         let num = data?.shirtNumber.nilIfEmpty ?? (target.number.isEmpty ? "" : "\(target.number)号")
         let tags = [team, pos, num].filter { !$0.isEmpty }
 
+        let resolvedPlayerId = data?.playerId.nilIfEmpty ?? target.playerId
+        let canOpenDetail = !resolvedPlayerId.isEmpty && onOpenPlayerDetail != nil
+        let openDetailAction = {
+            guard canOpenDetail else { return }
+            let route = PlayerRoute(
+                playerId: resolvedPlayerId,
+                name: displayName,
+                league: target.league,
+                avatar: rawAvatar,
+                teamName: team
+            )
+            close()
+            onOpenPlayerDetail?(route)
+        }
+
         return HStack(alignment: .center, spacing: 12) {
-            let secureAvatar = optimizedAvatarUrl(rawAvatar)
-            AsyncImage(url: URL(string: secureAvatar)) { phase in
-                if case .success(let img) = phase {
-                    img.resizable().scaledToFill()
-                } else {
-                    Theme.placeholder
-                }
-            }
-            .frame(width: 52, height: 52)
-            .background(Theme.placeholder)
-            .clipShape(RoundedRectangle(cornerRadius: 8))
-
-            VStack(alignment: .leading, spacing: 6) {
-                Button {
-                    guard target.hasScorePage else { return }
-                    close()
-                    onOpenScorePage?(target.scoreBizType, target.scoreBizNo)
-                } label: {
-                    HStack(spacing: 4) {
-                        Text(displayName)
-                            .font(Theme.font(18, weight: .bold))
-                            .foregroundStyle(Theme.textPrimary)
-                            .lineLimit(1)
-                        if target.hasScorePage {
-                            Image(systemName: "chevron.right")
-                                .font(.system(size: 13, weight: .semibold))
-                                .foregroundStyle(Theme.textSecondary)
+            Button(action: openDetailAction) {
+                HStack(alignment: .center, spacing: 12) {
+                    let secureAvatar = optimizedAvatarUrl(rawAvatar)
+                    AsyncImage(url: URL(string: secureAvatar)) { phase in
+                        if case .success(let img) = phase {
+                            img.resizable().scaledToFill()
+                        } else {
+                            Theme.placeholder
                         }
                     }
-                }
-                .buttonStyle(.plain)
-                .disabled(!target.hasScorePage)
+                    .frame(width: 52, height: 52)
+                    .background(Theme.placeholder)
+                    .clipShape(RoundedRectangle(cornerRadius: 8))
 
-                if !tags.isEmpty {
-                    HStack(spacing: 8) {
-                        ForEach(Array(tags.enumerated()), id: \.offset) { idx, tag in
-                            if idx > 0 {
-                                Rectangle()
-                                    .fill(Theme.textTertiary.opacity(0.4))
-                                    .frame(width: 1, height: 11)
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack(spacing: 4) {
+                            Text(displayName)
+                                .font(Theme.font(18, weight: .bold))
+                                .foregroundStyle(Theme.textPrimary)
+                                .lineLimit(1)
+                            if canOpenDetail {
+                                Image(systemName: "chevron.right")
+                                    .font(.system(size: 13, weight: .semibold))
+                                    .foregroundStyle(Theme.textSecondary)
                             }
-                            Text(tag)
-                                .font(Theme.font(13))
-                                .foregroundStyle(Theme.textSecondary)
+                        }
+
+                        if !tags.isEmpty {
+                            HStack(spacing: 8) {
+                                ForEach(Array(tags.enumerated()), id: \.offset) { idx, tag in
+                                    if idx > 0 {
+                                        Rectangle()
+                                            .fill(Theme.textTertiary.opacity(0.4))
+                                            .frame(width: 1, height: 11)
+                                    }
+                                    Text(tag)
+                                        .font(Theme.font(13))
+                                        .foregroundStyle(Theme.textSecondary)
+                                }
+                            }
                         }
                     }
                 }
+                .contentShape(Rectangle())
             }
+            .buttonStyle(.plain)
+            .disabled(!canOpenDetail)
 
             Spacer(minLength: 8)
 

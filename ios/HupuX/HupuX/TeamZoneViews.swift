@@ -218,10 +218,21 @@ struct TeamZoneHeaderBanner: View {
                             Circle().fill(Theme.red).frame(width: 6, height: 6)
                         }
                         Text(match.isLive
-                             ? (match.matchStatusChinese.isEmpty ? "进行中" : match.matchStatusChinese)
+                             ? LiveMatchClockStore.shared.displayText(for: match.matchId, fallback: match.liveStatusText)
                              : (match.matchStatusChinese.isEmpty ? "已结束" : match.matchStatusChinese))
-                            .font(.system(size: isSplitNarrow ? 11 : 12))
+                            .font(.system(size: isSplitNarrow ? 11 : 12, weight: match.isLive ? .semibold : .regular).monospacedDigit())
                             .foregroundStyle(match.isLive ? Theme.red : Theme.textTertiary)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
+                    }
+                    .task(id: "\(match.matchId)|\(match.matchStatus)") {
+                        if match.isLive {
+                            LiveMatchClockStore.shared.ensureClock(
+                                matchId: match.matchId,
+                                currentStatusDesc: match.liveStatusText,
+                                isBasketball: true
+                            )
+                        }
                     }
                 }
             }
@@ -520,12 +531,20 @@ struct TeamScheduleTabContent: View {
                         .padding(.vertical, 2)
                         .background(won ? Color(hex: 0x1E9E5A) : Theme.red, in: Capsule())
                 } else if m.isLive {
-                    Text("进行中")
-                        .font(Theme.font(11, weight: .bold))
+                    Text(LiveMatchClockStore.shared.displayText(for: m.matchId, fallback: m.liveStatusText))
+                        .font(Theme.font(11, weight: .bold).monospacedDigit())
                         .foregroundStyle(.white)
+                        .lineLimit(1)
                         .padding(.horizontal, 7)
                         .padding(.vertical, 2)
                         .background(Theme.red, in: Capsule())
+                        .task(id: "\(m.matchId)|\(m.matchStatus)") {
+                            LiveMatchClockStore.shared.ensureClock(
+                                matchId: m.matchId,
+                                currentStatusDesc: m.liveStatusText,
+                                isBasketball: true
+                            )
+                        }
                 } else {
                     Text("未开始")
                         .font(Theme.font(11))
@@ -582,6 +601,8 @@ struct TeamScheduleTabContent: View {
 struct TeamPlayersTabContent: View {
     let players: [TeamRosterPlayer]
     let managers: [TeamManager]
+    var league: String = "NBA"
+    var teamName: String = ""
 
     @State private var sortKey: PlayerSort = .pts
 
@@ -671,7 +692,22 @@ struct TeamPlayersTabContent: View {
                 VStack(spacing: 0) {
                     ForEach(Array(sortedPlayers.enumerated()), id: \.element.id) { idx, p in
                         if idx > 0 { Divider().padding(.leading, 62) }
-                        playerRow(p)
+                        if !p.id.isEmpty && !p.id.contains("-") {
+                            TabRouteLink(
+                                value: PlayerRoute(
+                                    playerId: p.id,
+                                    name: p.name,
+                                    league: league,
+                                    avatar: p.avatar,
+                                    teamName: teamName
+                                ),
+                                highlightsSelection: false
+                            ) {
+                                playerRow(p, tappable: true)
+                            }
+                        } else {
+                            playerRow(p, tappable: false)
+                        }
                     }
                 }
                 .background(Theme.cardBg, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
@@ -679,11 +715,28 @@ struct TeamPlayersTabContent: View {
         }
     }
 
-    private func playerRow(_ p: TeamRosterPlayer) -> some View {
-        HStack(spacing: 10) {
+    private func playerRow(_ p: TeamRosterPlayer, tappable: Bool) -> some View {
+        let metaLine: String = {
+            var parts: [String] = []
+            if !p.gamesPlayedStart.isEmpty && p.gamesPlayedStart != "-" {
+                parts.append("\(p.gamesPlayedStart)场")
+            }
+            if !p.minutes.isEmpty && p.minutes != "-" {
+                parts.append("\(p.minutes)分钟")
+            }
+            if !p.fgp.isEmpty && p.fgp != "-" {
+                parts.append("投\(p.fgp)")
+            }
+            if !p.tpp.isEmpty && p.tpp != "-" {
+                parts.append("三\(p.tpp)")
+            }
+            return parts.joined(separator: " · ")
+        }()
+
+        return HStack(spacing: 10) {
             PlayerHeadshot(url: p.avatar, size: 42)
             VStack(alignment: .leading, spacing: 3) {
-                HStack(spacing: 6) {
+                HStack(spacing: 5) {
                     if !p.number.isEmpty {
                         Text("#\(p.number)")
                             .font(Theme.font(12, weight: .bold))
@@ -698,6 +751,7 @@ struct TeamPlayersTabContent: View {
                         Text(p.position)
                             .font(Theme.font(11))
                             .foregroundStyle(Theme.textTertiary)
+                            .lineLimit(1)
                     }
                     if p.isInjured {
                         Text("伤病")
@@ -708,27 +762,29 @@ struct TeamPlayersTabContent: View {
                             .background(Color.orange, in: RoundedRectangle(cornerRadius: 4))
                     }
                 }
-                HStack(spacing: 8) {
-                    if !p.gamesPlayedStart.isEmpty {
-                        Text("出战/首发 \(p.gamesPlayedStart)")
-                    }
-                    Text("时间 \(p.minutes)")
-                    Text("命中 \(p.fgp)")
-                    if p.tpp != "-" { Text("三分 \(p.tpp)") }
+                if !metaLine.isEmpty {
+                    Text(metaLine)
+                        .font(Theme.font(11).monospacedDigit())
+                        .foregroundStyle(Theme.textTertiary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.76)
                 }
-                .font(Theme.font(11))
-                .foregroundStyle(Theme.textTertiary)
-                .lineLimit(1)
             }
-            Spacer(minLength: 4)
-            HStack(spacing: 10) {
+            .frame(maxWidth: .infinity, alignment: .leading)
+            HStack(spacing: 8) {
                 statPill(p.pts, "分", highlight: sortKey == .pts)
                 statPill(p.reb, "板", highlight: sortKey == .reb)
                 statPill(p.ast, "助", highlight: sortKey == .ast)
+                if tappable {
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(Theme.textTertiary.opacity(0.65))
+                }
             }
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 10)
+        .contentShape(Rectangle())
     }
 
     private func statPill(_ value: String, _ label: String, highlight: Bool) -> some View {
@@ -940,6 +996,8 @@ struct TeamStatsTabContent: View {
 
 struct TeamSalaryTabContent: View {
     let salary: TeamSalaryData
+    var league: String = "NBA"
+    var teamName: String = ""
 
     var body: some View {
         if !salary.hasContent {
@@ -1018,22 +1076,40 @@ struct TeamSalaryTabContent: View {
                                 .padding(.vertical, 6)
                                 Divider()
                                 ForEach(Array(salary.items.enumerated()), id: \.element.id) { idx, player in
-                                    HStack(spacing: 8) {
-                                        HStack(spacing: 6) {
-                                            PlayerHeadshot(url: player.avatarUrl, size: 28)
-                                            VStack(alignment: .leading, spacing: 1) {
-                                                Text(player.playerName)
-                                                    .font(Theme.font(12, weight: .medium))
-                                                    .foregroundStyle(Theme.textPrimary)
-                                                    .lineLimit(1)
-                                                if !player.age.isEmpty {
-                                                    Text(player.age)
-                                                        .font(Theme.font(10))
-                                                        .foregroundStyle(Theme.textTertiary)
-                                                }
+                                    let playerCell = HStack(spacing: 6) {
+                                        PlayerHeadshot(url: player.avatarUrl, size: 28)
+                                        VStack(alignment: .leading, spacing: 1) {
+                                            Text(player.playerName)
+                                                .font(Theme.font(12, weight: .medium))
+                                                .foregroundStyle(Theme.textPrimary)
+                                                .lineLimit(1)
+                                            if !player.age.isEmpty {
+                                                Text(player.age)
+                                                    .font(Theme.font(10))
+                                                    .foregroundStyle(Theme.textTertiary)
                                             }
                                         }
-                                        .frame(width: 112, alignment: .leading)
+                                    }
+                                    .frame(width: 112, alignment: .leading)
+                                    .contentShape(Rectangle())
+
+                                    HStack(spacing: 8) {
+                                        if !player.id.isEmpty && !player.id.contains("-") {
+                                            TabRouteLink(
+                                                value: PlayerRoute(
+                                                    playerId: player.id,
+                                                    name: player.playerName,
+                                                    league: league,
+                                                    avatar: player.avatarUrl,
+                                                    teamName: teamName
+                                                ),
+                                                highlightsSelection: false
+                                            ) {
+                                                playerCell
+                                            }
+                                        } else {
+                                            playerCell
+                                        }
 
                                         ForEach(Array(player.seasonSalaries.enumerated()), id: \.offset) { _, cell in
                                             VStack(alignment: .trailing, spacing: 2) {

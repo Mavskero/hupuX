@@ -157,10 +157,13 @@ class HupuMatchScraper(
             )
         }
         val scoreItem = o.obj("scoreItemInfo")
+        val rawStatusDesc = o.str("matchStatusDesc") ?: ""
+        val liveStageDesc = extractMidGameStageDesc(o.obj("midGameStageInfo"))
+        val resolvedStatusDesc = if (liveStageDesc.isNotBlank()) liveStageDesc else rawStatusDesc
         return MatchItem(
             matchId = matchId,
             status = o.str("matchStatus") ?: "",
-            statusDesc = o.str("matchStatusDesc") ?: "",
+            statusDesc = resolvedStatusDesc,
             startTimeMillis = o.str("matchStartTimeStamp")?.toLongOrNull() ?: 0L,
             competition = o.str("matchIntroduction") ?: o.str("matchName") ?: "",
             sides = sides,
@@ -177,6 +180,26 @@ class HupuMatchScraper(
             liveRoomLink = o.str("liveRoomLink") ?: "",
             matchDate = o.str("matchStartDate")?.takeIf { it.isNotBlank() } ?: fallbackDate
         )
+    }
+
+    /** 直播中场次若赛程接口携带 midGameStageInfo（如节次与剩余时间），优先拼出具体进度文案。 */
+    private fun extractMidGameStageDesc(mid: JsonObject?): String {
+        if (mid == null) return ""
+        val direct = listOf("matchStatusDesc", "desc", "stageDesc", "liveDesc", "statusDesc")
+            .firstNotNullOfOrNull { mid.str(it)?.takeIf { s -> s.isNotBlank() && s != "进行中" } }
+        val section = listOf("sectionDesc", "quarterDesc", "stageName", "section", "quarter")
+            .firstNotNullOfOrNull { mid.str(it)?.takeIf { s -> s.isNotBlank() } }
+        val remain = listOf("remainTime", "restTime", "leftTime", "clock", "time", "sectionTime")
+            .firstNotNullOfOrNull { mid.str(it)?.takeIf { s -> s.isNotBlank() } }
+        if (direct != null) {
+            return if (remain != null && !direct.contains(remain) && !direct.contains(":")) {
+                "$direct 剩$remain"
+            } else {
+                direct
+            }
+        }
+        if (section != null && remain != null) return "$section 剩$remain"
+        return section ?: ""
     }
 
     // ── 完整比赛详情页：BoxScore + 球队统计 + 阵容/战报 + 比赛内球员评分 ───────────
@@ -336,13 +359,26 @@ class HupuMatchScraper(
             ?: info?.str("score")?.takeIf { it.isNotBlank() }
             ?: if (scoreNum > 0) "${formatCount(scoreNum)}人参与评分" else match.scoreCountText
 
+        val resolvedStatus = info?.str("matchStatus") ?: match.status
+        val isLiveMatch = resolvedStatus == "INPROGRESS" || resolvedStatus == "LIVING" || resolvedStatus == "IN_PROGRESS"
+        val frontDesc = info?.obj("frontEndMatchStatus")?.str("desc")?.takeIf { it.isNotBlank() }
+        val cnDesc = info?.str("matchStatusChinese")?.takeIf { it.isNotBlank() }
+        val liveClockDesc = if (isLiveMatch) {
+            deriveBasketballLiveClockDesc(
+                frontDesc = frontDesc,
+                cnDesc = cnDesc,
+                currentQuarter = info?.int_("currentQuarter") ?: 0,
+                trend = scoreTrend
+            )
+        } else null
+
         MatchDetailData(
             matchId = match.matchId,
             businessType = "basketball",
             competition = info?.str("competitionTypeCn")?.takeIf { it.isNotBlank() } ?: match.competition,
             stageDesc = info?.str("competitionStageDesc") ?: "",
-            status = info?.str("matchStatus") ?: match.status,
-            statusDesc = info?.str("matchStatusChinese")?.takeIf { it.isNotBlank() } ?: match.statusDesc,
+            status = resolvedStatus,
+            statusDesc = liveClockDesc ?: frontDesc ?: cnDesc ?: match.statusDesc,
             matchTime = info?.str("matchTime") ?: "",
             venue = info?.str("arenaCity") ?: "",
             attendance = attendanceText,
@@ -562,6 +598,39 @@ class HupuMatchScraper(
             homeColor = res.str("homeTeamDayColor") ?: "",
             awayColor = res.str("awayTeamDayColor") ?: ""
         )
+    }
+
+    /** 直播中拼出精确的「第几节 剩几分几秒」：优先用 matchInfo 返回的 frontEndMatchStatus/matchStatusChinese，否则从走势图推算剩余时间。 */
+    private fun deriveBasketballLiveClockDesc(
+        frontDesc: String?,
+        cnDesc: String?,
+        currentQuarter: Int,
+        trend: MatchScoreTrend?
+    ): String? {
+        fun hasClock(s: String?): Boolean {
+            if (s.isNullOrBlank()) return false
+            return s.contains(":") || s.contains("剩") || s.contains("半场") || s.contains("中场") || s.contains("节间")
+        }
+        if (hasClock(frontDesc)) return frontDesc
+        if (hasClock(cnDesc)) return cnDesc
+        val lastEv = trend?.events?.lastOrNull()
+        if (trend != null && lastEv != null) {
+            val q = trend.quarters.firstOrNull { lastEv.time in it.start..it.end }
+                ?: trend.quarters.firstOrNull { it.label == lastEv.quarter }
+            if (q != null) {
+                val remain = (q.end - lastEv.time).coerceAtLeast(0)
+                val mins = remain / 60
+                val secs = remain % 60
+                val secsStr = if (secs < 10) "0$secs" else "$secs"
+                val label = lastEv.quarter.ifBlank { q.label }
+                return "$label 剩$mins:$secsStr"
+            }
+        }
+        if (!frontDesc.isNullOrBlank() && frontDesc != "进行中") return frontDesc
+        if (!cnDesc.isNullOrBlank() && cnDesc != "进行中") return cnDesc
+        if (currentQuarter in 1..4) return "第${currentQuarter}节"
+        if (currentQuarter > 4) return "加时${currentQuarter - 4}"
+        return null
     }
 
     /** 由比分走势推算各节得分，作为 CBA 或历史 NBA 比赛的单节比分兜底 */

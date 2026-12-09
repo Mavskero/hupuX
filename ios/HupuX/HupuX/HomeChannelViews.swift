@@ -208,7 +208,7 @@ struct HomeMatchRow: View {
 
                 subtitleView
             }
-            .frame(minWidth: 132, maxWidth: 154)
+            .frame(minWidth: 132, maxWidth: 168)
 
             // 右侧球队：队标 + 队名（靠中对齐）
             HStack(spacing: 8) {
@@ -255,19 +255,27 @@ struct HomeMatchRow: View {
     @ViewBuilder
     private var subtitleView: some View {
         let jrsText = formattedScoreCount(match.scoreCountText)
-        if !jrsText.isEmpty {
+        if match.isLive {
+            HStack(spacing: 4) {
+                Circle().fill(Theme.red).frame(width: 5, height: 5)
+                Text(LiveMatchClockStore.shared.displayText(for: match.matchId, fallback: match.statusDesc))
+                    .minimumScaleFactor(0.78)
+            }
+            .font(Theme.font(11, weight: .semibold).monospacedDigit())
+            .foregroundStyle(Theme.red)
+            .lineLimit(1)
+            .task(id: "\(match.matchId)|\(match.status)|\(match.statusDesc)") {
+                LiveMatchClockStore.shared.ensureClock(
+                    matchId: match.matchId,
+                    currentStatusDesc: match.statusDesc,
+                    isBasketball: match.isBasketball
+                )
+            }
+        } else if !jrsText.isEmpty {
             Text(jrsText)
                 .font(Theme.font(11, weight: .medium))
                 .foregroundStyle(Color(hex: 0x35A7E8))
                 .lineLimit(1)
-        } else if match.isLive {
-            HStack(spacing: 4) {
-                Circle().fill(Theme.red).frame(width: 5, height: 5)
-                Text(match.statusDesc.isEmpty ? "进行中" : match.statusDesc)
-            }
-            .font(Theme.font(11, weight: .semibold))
-            .foregroundStyle(Theme.red)
-            .lineLimit(1)
         } else if match.isFinished {
             Text(match.statusDesc.isEmpty ? "已结束" : match.statusDesc)
                 .font(Theme.font(11))
@@ -982,45 +990,65 @@ struct LeagueStatsView: View {
             VStack(spacing: 0) {
                 ForEach(Array(cat.players.enumerated()), id: \.element.id) { idx, p in
                     if idx > 0 { Divider().opacity(0.4).padding(.leading, 14) }
-                    HStack(spacing: 10) {
-                        Text("\(p.rank)")
-                            .font(Theme.font(14, weight: .bold).monospacedDigit())
-                            .foregroundStyle(p.rank <= 3 ? Theme.red : Theme.textTertiary)
-                            .frame(width: 24)
+                    Button {
+                        guard !p.playerId.isEmpty else { return }
+                        router.push(PlayerRoute(
+                            playerId: p.playerId,
+                            name: p.playerName,
+                            league: data.league.uppercased(),
+                            avatar: p.photo,
+                            teamName: p.teamName
+                        ))
+                    } label: {
+                        HStack(spacing: 10) {
+                            Text("\(p.rank)")
+                                .font(Theme.font(14, weight: .bold).monospacedDigit())
+                                .foregroundStyle(p.rank <= 3 ? Theme.red : Theme.textTertiary)
+                                .frame(width: 24)
 
-                        AsyncImage(url: URL(string: p.photo)) { phase in
-                            if let img = phase.image { img.resizable().scaledToFill() }
-                            else { Theme.placeholder }
-                        }
-                        .frame(width: 34, height: 34)
-                        .clipShape(Circle())
+                            AsyncImage(url: URL(string: p.photo)) { phase in
+                                if let img = phase.image { img.resizable().scaledToFill() }
+                                else { Theme.placeholder }
+                            }
+                            .frame(width: 34, height: 34)
+                            .clipShape(Circle())
 
-                        VStack(alignment: .leading, spacing: 2) {
-                            HStack(spacing: 6) {
-                                Text(p.playerName)
-                                    .font(Theme.font(14, weight: .semibold))
-                                    .foregroundStyle(Theme.textPrimary)
-                                if !p.teamName.isEmpty {
-                                    Text(p.teamName)
+                            VStack(alignment: .leading, spacing: 2) {
+                                HStack(spacing: 6) {
+                                    Text(p.playerName)
+                                        .font(Theme.font(14, weight: .semibold))
+                                        .foregroundStyle(Theme.textPrimary)
+                                    if !p.teamName.isEmpty {
+                                        Text(p.teamName)
+                                            .font(Theme.font(11))
+                                            .foregroundStyle(Theme.textTertiary)
+                                    }
+                                }
+                                if !p.detailLine.isEmpty {
+                                    Text(p.detailLine)
                                         .font(Theme.font(11))
-                                        .foregroundStyle(Theme.textTertiary)
+                                        .foregroundStyle(Theme.textSecondary)
                                 }
                             }
-                            if !p.detailLine.isEmpty {
-                                Text(p.detailLine)
-                                    .font(Theme.font(11))
-                                    .foregroundStyle(Theme.textSecondary)
+
+                            Spacer()
+
+                            Text(p.value)
+                                .font(Theme.font(16, weight: .heavy).monospacedDigit())
+                                .foregroundStyle(Theme.textPrimary)
+
+                            if !p.playerId.isEmpty {
+                                Image(systemName: "chevron.right")
+                                    .font(.system(size: 11, weight: .semibold))
+                                    .foregroundStyle(Theme.textTertiary.opacity(0.65))
                             }
                         }
-
-                        Spacer()
-
-                        Text(p.value)
-                            .font(Theme.font(16, weight: .heavy).monospacedDigit())
-                            .foregroundStyle(Theme.textPrimary)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 10)
+                        .contentShape(Rectangle())
                     }
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 10)
+                    .buttonStyle(.plain)
+                    .disabled(p.playerId.isEmpty)
                 }
             }
             .background(Theme.cardBg, in: RoundedRectangle(cornerRadius: 14, style: .continuous))

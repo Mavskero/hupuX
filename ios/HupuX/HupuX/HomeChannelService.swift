@@ -608,6 +608,19 @@ actor HomeFeedService {
 
         let featuredCount = min(pool.count, pool.contains(where: \.isLive) ? 3 : 2)
         let featured = Array(pool.prefix(featuredCount))
+        let liveBasketball = featured.filter { $0.isLive && $0.isBasketball }
+        if !liveBasketball.isEmpty {
+            Task { @MainActor in
+                for m in liveBasketball {
+                    LiveMatchClockStore.shared.ensureClock(
+                        matchId: m.matchId,
+                        currentStatusDesc: m.statusDesc,
+                        isBasketball: true,
+                        force: true
+                    )
+                }
+            }
+        }
         let totalRecent = max(primaryMatches.count, featured.count)
         return HomeChannelMatchBundle(featured: featured, totalRecentCount: totalRecent, scheduleTag: tag)
     }
@@ -866,6 +879,7 @@ nonisolated struct LeagueStandingGroup: Identifiable, Hashable, Sendable {
 
 nonisolated struct LeaguePlayerLeader: Identifiable, Hashable, Sendable {
     let id: String
+    let playerId: String
     let rank: Int
     let playerName: String
     let photo: String
@@ -994,6 +1008,7 @@ actor LeagueStatsService {
                     ].compactMap { $0 }.joined(separator: " · ")
                     return LeaguePlayerLeader(
                         id: "\(name)-\(pName)-\(idx)",
+                        playerId: HomeFeedService.stringValue(p["playerId"]) ?? "",
                         rank: HomeFeedService.intValue(p["rank"]) ?? (idx + 1),
                         playerName: pName,
                         photo: HomeFeedService.normalizeURL(p["photo"] as? String ?? ""),
@@ -1043,5 +1058,140 @@ enum MatchDayPick {
         let idx = days.firstIndex(where: { $0.date == today }) ?? days.firstIndex(where: \.isToday)
         guard let idx, days[idx].matches.contains(where: valid) else { return nil }
         return idx
+    }
+}
+
+// MARK: - 直播中比赛实时节次与剩余时间补全
+
+/// 虎扑的赛程列表接口对进行中的篮球比赛只返回笼统的「进行中」，
+/// 本服务按需轻量请求 `basketballapi/matchInfo`（以及必要时 `teamMatchScoreTrendStats`）
+/// 补全精准的「第几节 剩几分几秒」（如「第四节 剩7:41」或「中场休息」），供首页比分区、赛程页、球队专区共用。
+@MainActor
+@Observable
+final class LiveMatchClockStore {
+    static let shared = LiveMatchClockStore()
+
+    private nonisolated static let baseAPI = "https://games.mobileapi.hupu.com/1/8.2.10/basketballapi"
+    private nonisolated static let ua = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15"
+    private static let ttl: TimeInterval = 15
+
+    var clocks: [String: String] = [:]
+    private var fetchedAt: [String: Date] = [:]
+    private var inFlight: Set<String> = []
+
+    func displayText(for matchId: String, fallback: String) -> String {
+        if let live = clocks[matchId], !live.isEmpty {
+            return live
+        }
+        let trimmed = fallback.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmed.isEmpty { return trimmed }
+        return "进行中"
+    }
+
+    func ensureClock(matchId: String, currentStatusDesc: String, isBasketball: Bool, force: Bool = false) {
+        guard isBasketball, !matchId.isEmpty else { return }
+        if !force && Self.hasSpecificClock(currentStatusDesc) { return }
+        if !force, let at = fetchedAt[matchId], Date().timeIntervalSince(at) < Self.ttl { return }
+        guard inFlight.insert(matchId).inserted else { return }
+
+        Task {
+            defer { self.inFlight.remove(matchId) }
+            if let text = await Self.fetchLiveClock(matchId: matchId) {
+                self.clocks[matchId] = text
+                self.fetchedAt[matchId] = Date()
+            } else {
+                self.fetchedAt[matchId] = Date()
+            }
+        }
+    }
+
+    nonisolated static func hasSpecificClock(_ raw: String) -> Bool {
+        let s = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !s.isEmpty else { return false }
+        return s.contains(":") || s.contains("剩") || s.contains("半场") || s.contains("中场") || s.contains("节间")
+    }
+
+    private nonisolated static func fetchLiveClock(matchId: String) async -> String? {
+        guard let info = await fetchJSON("\(baseAPI)/matchInfo?matchId=\(matchId)") else { return nil }
+        guard let res = info["result"] as? [String: Any] else { return nil }
+
+        let status = (res["matchStatus"] as? String) ?? ""
+        if status == "COMPLETED" || status == "END" {
+            return "已结束"
+        }
+
+        let frontDesc = ((res["frontEndMatchStatus"] as? [String: Any])?["desc"] as? String)?
+            .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let cnDesc = (res["matchStatusChinese"] as? String)?
+            .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+
+        if hasSpecificClock(frontDesc) { return frontDesc }
+        if hasSpecificClock(cnDesc) { return cnDesc }
+
+        // 兜底从比分走势接口读取最新一节与剩余秒数
+        let currentQuarter: Int = {
+            if let n = res["currentQuarter"] as? NSNumber { return n.intValue }
+            if let s = res["currentQuarter"] as? String { return Int(s) ?? 0 }
+            return 0
+        }()
+
+        if let trend = await fetchJSON("\(baseAPI)/teamMatchScoreTrendStats?matchId=\(matchId)"),
+           let tRes = trend["result"] as? [String: Any] {
+            let intervals = ((tRes["x"] as? [String: Any])?["intervals"] as? [[String: Any]]) ?? []
+            let events = (tRes["pointsEventList"] as? [[String: Any]]) ?? []
+            if let lastEv = events.last,
+               let evTime = (lastEv["time"] as? NSNumber)?.intValue {
+                let evQuarter = (lastEv["quarter"] as? String) ?? ""
+                let matchedInterval = intervals.first(where: { iv in
+                    guard let st = (iv["start"] as? NSNumber)?.intValue,
+                          let ed = (iv["end"] as? NSNumber)?.intValue else { return false }
+                    return evTime >= st && evTime <= ed
+                }) ?? intervals.first(where: { ($0["quarter"] as? String) == evQuarter })
+
+                if let iv = matchedInterval, let endSec = (iv["end"] as? NSNumber)?.intValue {
+                    let qLabel = evQuarter.isEmpty ? ((iv["quarter"] as? String) ?? "") : evQuarter
+                    // 若 currentQuarter 已经进入下一节（尚未产生新得分事件），展示新节次开始
+                    if currentQuarter > 0, let qIdx = parseQuarterIndex(qLabel), currentQuarter > qIdx {
+                        return quarterLabel(currentQuarter)
+                    }
+                    let remain = max(0, endSec - evTime)
+                    let m = remain / 60
+                    let s = remain % 60
+                    if !qLabel.isEmpty {
+                        return String(format: "%@ 剩%d:%02d", qLabel, m, s)
+                    }
+                }
+            }
+        }
+
+        if !frontDesc.isEmpty && frontDesc != "进行中" { return frontDesc }
+        if !cnDesc.isEmpty && cnDesc != "进行中" { return cnDesc }
+        if currentQuarter > 0 { return quarterLabel(currentQuarter) }
+        return nil
+    }
+
+    private nonisolated static func quarterLabel(_ q: Int) -> String {
+        switch q {
+        case 1...4: return "第\(q)节"
+        default:    return "加时\(q - 4)"
+        }
+    }
+
+    private nonisolated static func parseQuarterIndex(_ label: String) -> Int? {
+        if label.contains("1") || label.contains("一") { return 1 }
+        if label.contains("2") || label.contains("二") { return 2 }
+        if label.contains("3") || label.contains("三") { return 3 }
+        if label.contains("4") || label.contains("四") { return 4 }
+        return nil
+    }
+
+    private nonisolated static func fetchJSON(_ urlString: String) async -> [String: Any]? {
+        guard let url = URL(string: urlString) else { return nil }
+        var req = URLRequest(url: url)
+        req.timeoutInterval = 10
+        req.setValue(ua, forHTTPHeaderField: "User-Agent")
+        req.setValue("https://m.hupu.com/", forHTTPHeaderField: "Referer")
+        guard let (data, _) = try? await URLSession.shared.data(for: req) else { return nil }
+        return (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
     }
 }

@@ -193,9 +193,9 @@ struct MatchDetailView: View {
         .detailTabBarVisibility()
         .fullScreenCover(item: $viewerImage) { ImageViewer(url: $0.url) }
         .sheet(item: $activeShotPlayer) { target in
-            PlayerShotSheet(target: target) { bizType, bizNo in
+            PlayerShotSheet(target: target) { playerRoute in
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
-                    router.push(ScoreRoute.item(bizType: bizType, bizNo: bizNo))
+                    router.push(playerRoute)
                 }
             }
         }
@@ -550,11 +550,22 @@ struct MatchDetailView: View {
         }
     }
 
+    private func matchLeague(_ d: MatchDetailData) -> String {
+        let comp = d.competition.uppercased()
+        if comp.contains("CBA") { return "CBA" }
+        if comp.contains("WNBA") { return "WNBA" }
+        if comp.contains("CUBA") { return "CUBA" }
+        if comp.contains("NBA") { return "NBA" }
+        if let raw = payload.match?.liveRoomLink.lowercased(), raw.contains("type=cba") { return "CBA" }
+        return "NBA"
+    }
+
     @ViewBuilder
     private func matchLeadersCard(_ d: MatchDetailData) -> some View {
         let rows = computeLeaders(d)
         if !rows.isEmpty {
             let colors = teamColors(d)
+            let league = matchLeague(d)
             let leftTeamName = d.homeFrontTeam ? d.homeName : d.awayName
             let rightTeamName = d.homeFrontTeam ? d.awayName : d.homeName
             let visible = leadersExpanded ? rows : Array(rows.prefix(3))
@@ -587,18 +598,19 @@ struct MatchDetailView: View {
                         let rightLeads = row.rightVal >= row.leftVal && row.rightVal > 0
 
                         HStack(spacing: 6) {
-                            // 左侧球员（点击打开投篮分布弹窗）
+                            // 左侧球员（点击打开投篮分布弹窗；只显示简称如「塔图姆」「文班亚马」）
                             Button {
                                 activeShotPlayer = PlayerShotTarget(
                                     matchId: d.matchId,
                                     player: row.leftPlayer,
                                     teamName: leftTeamName,
-                                    teamColorHex: colors.leftHex
+                                    teamColorHex: colors.leftHex,
+                                    league: league
                                 )
                             } label: {
                                 HStack(spacing: 6) {
                                     hupuLogo(row.leftPlayer.avatar, size: 26, fill: true)
-                                    Text(row.leftPlayer.name)
+                                    Text(PlayerNameFormat.shortName(row.leftPlayer.name, alias: row.leftPlayer.alias))
                                         .font(Theme.font(12, weight: .medium))
                                         .foregroundStyle(Theme.textPrimary)
                                         .lineLimit(1)
@@ -616,19 +628,20 @@ struct MatchDetailView: View {
                                 .frame(width: 54)
                                 .multilineTextAlignment(.center)
 
-                            // 右侧球员（点击打开投篮分布弹窗）
+                            // 右侧球员（点击打开投篮分布弹窗；只显示简称）
                             Button {
                                 activeShotPlayer = PlayerShotTarget(
                                     matchId: d.matchId,
                                     player: row.rightPlayer,
                                     teamName: rightTeamName,
-                                    teamColorHex: colors.rightHex
+                                    teamColorHex: colors.rightHex,
+                                    league: league
                                 )
                             } label: {
                                 HStack(spacing: 6) {
                                     leaderValueBox(row.rightVal, highlight: rightLeads, color: colors.right)
                                     Spacer(minLength: 2)
-                                    Text(row.rightPlayer.name)
+                                    Text(PlayerNameFormat.shortName(row.rightPlayer.name, alias: row.rightPlayer.alias))
                                         .font(Theme.font(12, weight: .medium))
                                         .foregroundStyle(Theme.textPrimary)
                                         .lineLimit(1)
@@ -697,6 +710,7 @@ struct MatchDetailView: View {
         let activeTeamHex = selectedBoxTeam == 0 ? colors.leftHex : colors.rightHex
         let activeTeamColor = selectedBoxTeam == 0 ? colors.left : colors.right
 
+        let league = matchLeague(d)
         let activePlayers = rawPlayers.filter { !$0.dnp }
         let starters = activePlayers.filter { $0.starter }
         let bench = activePlayers.filter { !$0.starter }
@@ -728,13 +742,13 @@ struct MatchDetailView: View {
                     if !starters.isEmpty {
                         boxGroupHeaderLeft("首发 (\(starters.count))")
                         ForEach(starters, id: \.playerId) { player in
-                            boxLeftPlayerCell(player, teamName: activeTeamName, teamColorHex: activeTeamHex, matchId: d.matchId)
+                            boxLeftPlayerCell(player, teamName: activeTeamName, teamColorHex: activeTeamHex, matchId: d.matchId, league: league)
                         }
                     }
                     if !bench.isEmpty {
                         boxGroupHeaderLeft("替补 (\(bench.count))")
                         ForEach(bench, id: \.playerId) { player in
-                            boxLeftPlayerCell(player, teamName: activeTeamName, teamColorHex: activeTeamHex, matchId: d.matchId)
+                            boxLeftPlayerCell(player, teamName: activeTeamName, teamColorHex: activeTeamHex, matchId: d.matchId, league: league)
                         }
                     }
                 }
@@ -748,13 +762,13 @@ struct MatchDetailView: View {
                         if !starters.isEmpty {
                             boxGroupHeaderRight
                             ForEach(starters, id: \.playerId) { player in
-                                boxStatsRow(player, teamName: activeTeamName, teamColorHex: activeTeamHex, matchId: d.matchId)
+                                boxStatsRow(player, teamName: activeTeamName, teamColorHex: activeTeamHex, matchId: d.matchId, league: league)
                             }
                         }
                         if !bench.isEmpty {
                             boxGroupHeaderRight
                             ForEach(bench, id: \.playerId) { player in
-                                boxStatsRow(player, teamName: activeTeamName, teamColorHex: activeTeamHex, matchId: d.matchId)
+                                boxStatsRow(player, teamName: activeTeamName, teamColorHex: activeTeamHex, matchId: d.matchId, league: league)
                             }
                         }
                     }
@@ -893,10 +907,11 @@ struct MatchDetailView: View {
         _ p: BasketballPlayerBoxScore,
         teamName: String,
         teamColorHex: String,
-        matchId: String
+        matchId: String,
+        league: String
     ) -> some View {
         Button {
-            activeShotPlayer = PlayerShotTarget(matchId: matchId, player: p, teamName: teamName, teamColorHex: teamColorHex)
+            activeShotPlayer = PlayerShotTarget(matchId: matchId, player: p, teamName: teamName, teamColorHex: teamColorHex, league: league)
         } label: {
             HStack(spacing: 4) {
                 VStack(alignment: .leading, spacing: 1) {
@@ -954,14 +969,15 @@ struct MatchDetailView: View {
         _ p: BasketballPlayerBoxScore,
         teamName: String,
         teamColorHex: String,
-        matchId: String
+        matchId: String,
+        league: String
     ) -> some View {
         let pmColor: Color = p.plusMinus.hasPrefix("+")
             ? Theme.hot
             : p.plusMinus.hasPrefix("-") ? Theme.textSecondary : Theme.textTertiary
 
         return Button {
-            activeShotPlayer = PlayerShotTarget(matchId: matchId, player: p, teamName: teamName, teamColorHex: teamColorHex)
+            activeShotPlayer = PlayerShotTarget(matchId: matchId, player: p, teamName: teamName, teamColorHex: teamColorHex, league: league)
         } label: {
             HStack(spacing: 0) {
                 boxStatCell(p.mins, width: 48, color: Theme.textSecondary)
