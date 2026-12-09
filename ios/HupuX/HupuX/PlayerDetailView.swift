@@ -56,6 +56,7 @@ struct PlayerDetailView: View {
     let route: PlayerRoute
 
     @Environment(AppRouter.self) private var router
+    @Environment(\.tabLayout) private var layout
 
     @State private var activeLeague: String
     @State private var activeTab: PlayerDetailTab = .data
@@ -147,6 +148,10 @@ struct PlayerDetailView: View {
         return Color(hexString: hex) ?? Color(hex: 0x162C3B)
     }
 
+    private var headerTopColor: Color {
+        headerAccentColor.mix(with: .black, by: ThemeSettings.shared.amoled ? 0.45 : 0.25)
+    }
+
     var body: some View {
         ScrollView {
             LazyVStack(spacing: 0, pinnedViews: [.sectionHeaders]) {
@@ -164,9 +169,14 @@ struct PlayerDetailView: View {
             }
         }
         .hupuRefreshable { await refreshCurrent() }
+        .ignoresSafeArea(.container, edges: layout == .compact ? [] : .top)
         .background(Theme.appBg)
-        .navigationTitle(displayName)
+        .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbarBackground(headerTopColor, for: .navigationBar)
+        .toolbarBackground(layout == .compact ? .visible : .hidden, for: .navigationBar)
+        .toolbarColorScheme(layout == .compact ? .dark : nil, for: .navigationBar)
+        .hupuStatusBar(lightContent: layout == .compact || ThemeSettings.shared.amoled)
         .detailTabBarVisibility()
         .sheet(item: $subSheet) { target in
             let pushPlayer: (PlayerRoute) -> Void = { nextPlayer in
@@ -230,32 +240,24 @@ struct PlayerDetailView: View {
     // MARK: - 顶部球队主色头部卡片（对齐虎扑官方移动端）
 
     private var headerBanner: some View {
-        let base = headerAccentColor
         let p = profile
+        let avatarUrl = p?.displayAvatar.nilIfEmpty ?? PlayerProfileData.portraitAvatarURL(route.avatar)
         let teamName = p?.teamName.nilIfEmpty ?? route.teamName
         let teamLogo = p?.teamLogoLink ?? ""
         let teamId = p?.teamId ?? ""
 
         return VStack(alignment: .leading, spacing: 14) {
             HStack(alignment: .top, spacing: 14) {
-                // 球员头像（先用列表小图秒出，再无缝叠加高清图，避免首次切换 URL 时闪灰）
-                ZStack {
-                    Image(systemName: "person.fill")
-                        .font(.system(size: 30))
-                        .foregroundStyle(.white.opacity(0.45))
-                    if !route.avatar.isEmpty {
-                        AsyncImage(url: URL(string: route.avatar)) { phase in
-                            if let img = phase.image {
-                                img.resizable().scaledToFill()
-                            }
-                        }
-                    }
-                    if let hiRes = p?.displayAvatar, !hiRes.isEmpty, hiRes != route.avatar {
-                        AsyncImage(url: URL(string: hiRes)) { phase in
-                            if let img = phase.image {
-                                img.resizable().scaledToFill()
-                            }
-                        }
+                // 单一高清居中裁切头像（不叠双层 AsyncImage，彻底避免透明抠图重影）
+                AsyncImage(url: URL(string: avatarUrl)) { phase in
+                    switch phase {
+                    case .success(let img):
+                        img.resizable().scaledToFill()
+                    default:
+                        Image(systemName: "person.fill")
+                            .font(.system(size: 30))
+                            .foregroundStyle(.white.opacity(0.45))
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
                     }
                 }
                 .frame(width: 78, height: 96)
@@ -423,21 +425,19 @@ struct PlayerDetailView: View {
             }
         }
         .padding(.horizontal, 16)
-        .padding(.top, 12)
+        .padding(.top, layout == .compact ? 8 : 14)
         .padding(.bottom, 18)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(
-            ZStack {
-                LinearGradient(
-                    colors: [
-                        base.opacity(ThemeSettings.shared.amoled ? 0.65 : 0.96),
-                        Color(hex: 0x0F1C26).opacity(ThemeSettings.shared.amoled ? 0.95 : 0.90)
-                    ],
-                    startPoint: .topLeading,
-                    endPoint: .bottomTrailing
-                )
-                Color.black.opacity(0.22)
-            }
+            LinearGradient(
+                colors: [
+                    headerTopColor,
+                    Color(hex: 0x0B151E)
+                ],
+                startPoint: .top,
+                endPoint: .bottom
+            ),
+            ignoresSafeAreaEdges: .top
         )
     }
 
@@ -499,7 +499,7 @@ struct PlayerDetailView: View {
             }
         }
         .fixedSize(horizontal: false, vertical: true)
-        .background(Theme.cardBg)
+        .background(Theme.cardBg, ignoresSafeAreaEdges: [])
         .overlay(alignment: .bottom) {
             Divider().opacity(0.45)
         }
@@ -523,6 +523,7 @@ struct PlayerDetailView: View {
                 Capsule()
                     .fill(sel ? Theme.red : .clear)
                     .frame(width: 24, height: 3)
+                    .padding(.bottom, 3)
             }
             .frame(maxWidth: stretch ? .infinity : nil)
             .contentShape(Rectangle())

@@ -73,14 +73,24 @@ nonisolated struct PlayerProfileData: Hashable, Sendable {
     let sameNativePlaceCount: Int?
     let sameCollegeCount: Int?
 
+    /// 统一生成高分头像 URL（3x 居中人像裁切，与列表缩略图共用同一目标 URL 避免重载闪烁与重影）。
+    static func portraitAvatarURL(_ raw: String) -> String {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return "" }
+        let secure: String = {
+            if trimmed.hasPrefix("//") { return "https:" + trimmed }
+            if trimmed.hasPrefix("http://") { return "https://" + trimmed.dropFirst(7) }
+            return trimmed
+        }()
+        guard secure.contains("hoopchina.com.cn") else { return secure }
+        // 去掉原有 OSS 缩略参数，统一申请 240 高、195 宽居中裁切（与 78×96 头像框等比）
+        let base = secure.components(separatedBy: "?").first ?? secure
+        return base + "?x-oss-process=image/resize,m_lfit,h_240/crop,w_195,g_center"
+    }
+
     var displayAvatar: String {
         let raw = bigPhoto.isEmpty ? photo : bigPhoto
-        guard !raw.isEmpty else { return "" }
-        if raw.contains("hoopchina.com.cn"), !raw.contains("x-oss-process") {
-            let sep = raw.contains("?") ? "&" : "?"
-            return raw + "\(sep)x-oss-process=image/resize,m_lfit,h_240"
-        }
-        return raw
+        return Self.portraitAvatarURL(raw)
     }
 
     /// 将虎扑返回的米制数值（如 "2.03" / "2.11"）格式化为官方同款 "203cm" / "211cm"。
