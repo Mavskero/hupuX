@@ -1411,6 +1411,7 @@ private struct ContentPopGestureDisabler: UIViewControllerRepresentable {
         override func viewDidAppear(_ animated: Bool) {
             super.viewDidAppear(animated)
             sync()
+            DispatchQueue.main.async { [weak self] in self?.sync() }
         }
 
         override func viewDidLayoutSubviews() {

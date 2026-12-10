@@ -468,28 +468,29 @@ struct ZoneDetailView: View {
         let tabs = availableTabs
         guard let idx = tabs.firstIndex(of: activeTab), tabs.count > 1 else { return }
         let hasNeighbor = (dx < 0 && idx < tabs.count - 1) || (dx > 0 && idx > 0)
-        // 有相邻分区时跟手移动（轻阻尼避免大片露白），首尾边界处柔和橡皮筋回弹
-        let damped = hasNeighbor ? dx * 0.55 : dx * 0.18
-        let maxTravel = max(80, width * 0.45)
+        // 有相邻分区时近似 1:1 跟手，首尾边界处柔和橡皮筋回弹
+        let damped = hasNeighbor ? dx * 0.85 : dx * 0.22
+        let maxTravel = max(120, width * 0.6)
         tabDragOffset = min(maxTravel, max(-maxTravel, damped))
     }
 
     private func handleTabSwipeEnded(dx: CGFloat, velocityX: CGFloat, width: CGFloat) {
         let tabs = availableTabs
         guard let idx = tabs.firstIndex(of: activeTab), tabs.count > 1 else {
-            withAnimation(.smooth(duration: 0.2)) { tabDragOffset = 0 }
+            withAnimation(.smooth(duration: 0.18)) { tabDragOffset = 0 }
             return
         }
-        let threshold = min(56, max(32, width * 0.16))
-        let goNext = (dx <= -threshold && velocityX < 180) || (dx < -16 && velocityX <= -360)
-        let goPrev = (dx >= threshold && velocityX > -180) || (dx > 16 && velocityX >= 360)
+        // UIPanGestureRecognizer 触发前已经走过约 8~10pt 死区，所以这里阈值放低以匹配真实拇指轻滑
+        let threshold = min(44, max(24, width * 0.11))
+        let goNext = (dx <= -threshold && velocityX < 200) || (dx < -8 && velocityX <= -200)
+        let goPrev = (dx >= threshold && velocityX > -200) || (dx > 8 && velocityX >= 200)
 
         if goNext, idx < tabs.count - 1 {
             commitTabSwitch(to: tabs[idx + 1], incomingFromRight: true, width: width)
         } else if goPrev, idx > 0 {
             commitTabSwitch(to: tabs[idx - 1], incomingFromRight: false, width: width)
         } else {
-            withAnimation(.smooth(duration: 0.22)) { tabDragOffset = 0 }
+            withAnimation(.smooth(duration: 0.2)) { tabDragOffset = 0 }
         }
     }
 
@@ -507,7 +508,7 @@ struct ZoneDetailView: View {
         withTransaction(tx) {
             tabDragOffset = incomingFromRight ? slideIn : -slideIn
         }
-        withAnimation(.smooth(duration: 0.24)) {
+        withAnimation(.smooth(duration: 0.22)) {
             tabDragOffset = 0
         }
     }
@@ -581,8 +582,16 @@ private struct ZoneTabSwipeInstaller: UIViewRepresentable {
             super.didMoveToWindow()
             if window != nil {
                 attachIfNeeded()
+                DispatchQueue.main.async { [weak self] in self?.attachIfNeeded() }
             } else {
                 detach()
+            }
+        }
+
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            if hostView == nil, window != nil {
+                attachIfNeeded()
             }
         }
 
@@ -593,8 +602,7 @@ private struct ZoneTabSwipeInstaller: UIViewRepresentable {
             while let current = responder {
                 if let vc = current as? UIViewController,
                    let view = vc.viewIfLoaded,
-                   isDescendant(of: view),
-                   view.bounds.width > 30 {
+                   isDescendant(of: view) {
                     foundVC = vc
                     if hostView !== view {
                         hostView?.removeGestureRecognizer(pan)
@@ -688,16 +696,20 @@ private struct ZoneTabSwipeInstaller: UIViewRepresentable {
             guard let host = hostView else { return false }
             let t = pan.translation(in: host)
             let v = pan.velocity(in: host)
-            let dx = abs(t.x) > 1 ? t.x : v.x
-            let dy = abs(t.y) > 1 ? t.y : v.y
-            guard abs(dx) > abs(dy) * 1.35, abs(dx) > 0.5 else { return false }
+            // 必须用同一量纲（都用位移或都用速度）判断方向，切不可混用 t.x 与 v.y。
+            // 约 41° 横向判定角（|dx| > |dy| * 1.15）：兼容真实拇指弧线横滑，同时不误抢竖向滑屏。
+            let useTranslation = hypot(t.x, t.y) > 2
+            let dx = useTranslation ? t.x : v.x
+            let dy = useTranslation ? t.y : v.y
+            guard abs(dx) > abs(dy) * 1.15, abs(dx) > 0.5 else { return false }
 
-            // 内部存在可横向滚动的表格/标签条（如薪资表、历年球队数据、排序胶囊）时，
+            // 内部存在真正可横向滚动的表格/标签条（如薪资表、历年球队数据、排序胶囊）时，
             // 只要该横滚区朝当前方向还能继续滚，优先让表格滚；滚到头后再滑即可切换 Tab。
             var cur = startTouchView
             while let v = cur, v !== host {
                 if let scroll = v as? UIScrollView,
                    scroll.isScrollEnabled,
+                   !scroll.alwaysBounceVertical,
                    scroll.contentSize.width > scroll.bounds.width + 2 {
                     let inset = scroll.adjustedContentInset
                     let minX = -inset.left
@@ -726,13 +738,13 @@ private struct ZoneTabSwipeInstaller: UIViewRepresentable {
             _ gestureRecognizer: UIGestureRecognizer,
             shouldBeRequiredToFailBy otherGestureRecognizer: UIGestureRecognizer
         ) -> Bool {
-            // 仅在竖向 ScrollView 滚动时让水平切 Tab 先判定方向：
-            // 竖滑会立刻 fail 本手势（零延迟）；横滑时本手势胜出并阻止竖向列表抖动。
+            // 竖向 ScrollView 让水平切 Tab 先判定方向：
+            // 竖滑会立刻 fail 本手势（不阻挡上划 / 连续上划）；横滑时本手势胜出并阻止竖向列表抖动。
             guard let host = hostView,
                   let scroll = otherGestureRecognizer.view as? UIScrollView,
                   otherGestureRecognizer === scroll.panGestureRecognizer,
                   scroll.isDescendant(of: host),
-                  scroll.contentSize.width <= scroll.bounds.width + 2 else {
+                  (scroll.alwaysBounceVertical || scroll.contentSize.width <= scroll.bounds.width + 2) else {
                 return false
             }
             return true
