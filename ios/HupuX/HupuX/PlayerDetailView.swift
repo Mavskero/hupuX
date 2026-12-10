@@ -2010,12 +2010,7 @@ private struct PlayerSingleRankSheet: View {
                                             .foregroundStyle(entry.rank <= 3 ? Theme.red : Theme.textTertiary)
                                             .frame(width: 28)
 
-                                        AsyncImage(url: URL(string: entry.photo)) { phase in
-                                            if let img = phase.image { img.resizable().scaledToFill() }
-                                            else { Theme.placeholder }
-                                        }
-                                        .frame(width: 34, height: 34)
-                                        .clipShape(Circle())
+                                        PlayerHeadshot(url: entry.photo, size: 34)
 
                                         VStack(alignment: .leading, spacing: 2) {
                                             HStack(spacing: 6) {
@@ -2147,12 +2142,7 @@ private struct PlayerAwardWinnersSheet: View {
                                     ))
                                 } label: {
                                     HStack(spacing: 10) {
-                                        AsyncImage(url: URL(string: w.photo)) { phase in
-                                            if let img = phase.image { img.resizable().scaledToFill() }
-                                            else { Theme.placeholder }
-                                        }
-                                        .frame(width: 36, height: 36)
-                                        .clipShape(Circle())
+                                        PlayerHeadshot(url: w.photo, size: 36)
 
                                         VStack(alignment: .leading, spacing: 2) {
                                             Text(w.playerName)
@@ -2275,12 +2265,7 @@ private struct PlayerSameAttributeSheet: View {
                                     ))
                                 } label: {
                                     HStack(spacing: 10) {
-                                        AsyncImage(url: URL(string: entry.photo)) { phase in
-                                            if let img = phase.image { img.resizable().scaledToFill() }
-                                            else { Theme.placeholder }
-                                        }
-                                        .frame(width: 36, height: 36)
-                                        .clipShape(Circle())
+                                        PlayerHeadshot(url: entry.photo, size: 36)
 
                                         VStack(alignment: .leading, spacing: 2) {
                                             Text(entry.playerName)
@@ -2451,12 +2436,7 @@ private struct PlayerDraftClassSheet: View {
                                                 .foregroundStyle(pick.pick <= 3 ? Theme.red : Theme.textTertiary)
                                                 .frame(width: 30)
 
-                                            AsyncImage(url: URL(string: pick.photo)) { phase in
-                                                if let img = phase.image { img.resizable().scaledToFill() }
-                                                else { Theme.placeholder }
-                                            }
-                                            .frame(width: 34, height: 34)
-                                            .clipShape(Circle())
+                                            PlayerHeadshot(url: pick.photo, size: 34)
 
                                             VStack(alignment: .leading, spacing: 2) {
                                                 HStack(spacing: 6) {
@@ -2591,12 +2571,7 @@ private struct PlayerSalaryRankSheet: View {
                                             .foregroundStyle(entry.rank <= 3 ? Theme.red : Theme.textTertiary)
                                             .frame(width: 28)
 
-                                        AsyncImage(url: URL(string: entry.photo)) { phase in
-                                            if let img = phase.image { img.resizable().scaledToFill() }
-                                            else { Theme.placeholder }
-                                        }
-                                        .frame(width: 34, height: 34)
-                                        .clipShape(Circle())
+                                        PlayerHeadshot(url: entry.photo, size: 34)
 
                                         VStack(alignment: .leading, spacing: 2) {
                                             Text(entry.playerName)

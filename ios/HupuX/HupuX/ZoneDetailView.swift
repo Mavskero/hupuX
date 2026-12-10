@@ -15,6 +15,7 @@ struct ZoneDetailView: View {
     @Environment(AppRouter.self) private var router
     @Environment(\.tabLayout) private var layout
     @Environment(\.isSplitDetailOpen) private var isSplitDetailOpen
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     let topicId: Int32
     let name: String
@@ -23,6 +24,7 @@ struct ZoneDetailView: View {
     @State private var teamEntry: TeamEntryData?
     @State private var teamLoading = false
     @State private var activeTab: TeamZoneTab = .forum
+    @State private var tabDragOffset: CGFloat = 0
 
     @State private var sort: ZoneSort = .reply
     // 两种排序各自一份列表和游标，来回切换不重复加载
@@ -156,14 +158,32 @@ struct ZoneDetailView: View {
                     }
 
                     tabContent
+                        .offset(x: tabDragOffset)
                 }
                 .padding(.horizontal, 14)
                 .padding(.vertical, 10)
             }
             .splitCardScrollContent()
         }
+        .clipped()
         .hupuRefreshable { await refreshAll() }
         .background(Theme.appBg)
+        .background(
+            ZoneTabSwipeInstaller(
+                isEnabled: availableTabs.count > 1,
+                onChanged: { dx, width in
+                    handleTabSwipeChanged(dx: dx, width: width)
+                },
+                onEnded: { dx, velocityX, width in
+                    handleTabSwipeEnded(dx: dx, velocityX: velocityX, width: width)
+                },
+                onCancel: {
+                    withAnimation(.smooth(duration: 0.2)) { tabDragOffset = 0 }
+                }
+            )
+            .accessibilityHidden(true)
+        )
+        .disableContentPopGesture(availableTabs.count > 1)
         .overlay(alignment: .bottomTrailing) {
             if activeTab == .forum && Deps.shared.cookieStorage.isLoggedIn {
                 Button { showNewPost = true } label: {
@@ -440,5 +460,282 @@ struct ZoneDetailView: View {
             cursors[s] = page.nextCursor
         } catch {}
         loadingMore = false
+    }
+
+    // MARK: - 球队专区左右滑动切换 Tab
+
+    private func handleTabSwipeChanged(dx: CGFloat, width: CGFloat) {
+        let tabs = availableTabs
+        guard let idx = tabs.firstIndex(of: activeTab), tabs.count > 1 else { return }
+        let hasNeighbor = (dx < 0 && idx < tabs.count - 1) || (dx > 0 && idx > 0)
+        // 有相邻分区时跟手移动（轻阻尼避免大片露白），首尾边界处柔和橡皮筋回弹
+        let damped = hasNeighbor ? dx * 0.55 : dx * 0.18
+        let maxTravel = max(80, width * 0.45)
+        tabDragOffset = min(maxTravel, max(-maxTravel, damped))
+    }
+
+    private func handleTabSwipeEnded(dx: CGFloat, velocityX: CGFloat, width: CGFloat) {
+        let tabs = availableTabs
+        guard let idx = tabs.firstIndex(of: activeTab), tabs.count > 1 else {
+            withAnimation(.smooth(duration: 0.2)) { tabDragOffset = 0 }
+            return
+        }
+        let threshold = min(56, max(32, width * 0.16))
+        let goNext = (dx <= -threshold && velocityX < 180) || (dx < -16 && velocityX <= -360)
+        let goPrev = (dx >= threshold && velocityX > -180) || (dx > 16 && velocityX >= 360)
+
+        if goNext, idx < tabs.count - 1 {
+            commitTabSwitch(to: tabs[idx + 1], incomingFromRight: true, width: width)
+        } else if goPrev, idx > 0 {
+            commitTabSwitch(to: tabs[idx - 1], incomingFromRight: false, width: width)
+        } else {
+            withAnimation(.smooth(duration: 0.22)) { tabDragOffset = 0 }
+        }
+    }
+
+    private func commitTabSwitch(to next: TeamZoneTab, incomingFromRight: Bool, width: CGFloat) {
+        withAnimation(.easeInOut(duration: 0.18)) {
+            activeTab = next
+        }
+        if reduceMotion {
+            tabDragOffset = 0
+            return
+        }
+        let slideIn = min(width * 0.28, 120)
+        var tx = Transaction()
+        tx.disablesAnimations = true
+        withTransaction(tx) {
+            tabDragOffset = incomingFromRight ? slideIn : -slideIn
+        }
+        withAnimation(.smooth(duration: 0.24)) {
+            tabDragOffset = 0
+        }
+    }
+}
+
+// MARK: - 专区内容区左右滑动切 Tab 手势（避让边缘侧滑返回与内部横向表格）
+
+private struct ZoneTabSwipeInstaller: UIViewRepresentable {
+    let isEnabled: Bool
+    let onChanged: (CGFloat, CGFloat) -> Void
+    let onEnded: (CGFloat, CGFloat, CGFloat) -> Void
+    let onCancel: () -> Void
+
+    func makeUIView(context: Context) -> HostProbeView {
+        let v = HostProbeView()
+        v.update(isEnabled: isEnabled, onChanged: onChanged, onEnded: onEnded, onCancel: onCancel)
+        return v
+    }
+
+    func updateUIView(_ view: HostProbeView, context: Context) {
+        view.update(isEnabled: isEnabled, onChanged: onChanged, onEnded: onEnded, onCancel: onCancel)
+    }
+
+    static func dismantleUIView(_ view: HostProbeView, coordinator: ()) {
+        view.detach()
+    }
+
+    final class HostProbeView: UIView, UIGestureRecognizerDelegate {
+        private var swipeEnabled = false
+        private var onChanged: ((CGFloat, CGFloat) -> Void)?
+        private var onEnded: ((CGFloat, CGFloat, CGFloat) -> Void)?
+        private var onCancel: (() -> Void)?
+
+        private weak var hostView: UIView?
+        private weak var ownerVC: UIViewController?
+        private weak var startTouchView: UIView?
+        private lazy var pan: UIPanGestureRecognizer = {
+            let p = UIPanGestureRecognizer(target: self, action: #selector(handlePan(_:)))
+            p.delegate = self
+            p.maximumNumberOfTouches = 1
+            p.cancelsTouchesInView = true
+            p.delaysTouchesBegan = false
+            p.delaysTouchesEnded = false
+            return p
+        }()
+
+        override init(frame: CGRect) {
+            super.init(frame: frame)
+            isUserInteractionEnabled = false
+            backgroundColor = .clear
+        }
+
+        @available(*, unavailable)
+        required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+        func update(
+            isEnabled: Bool,
+            onChanged: @escaping (CGFloat, CGFloat) -> Void,
+            onEnded: @escaping (CGFloat, CGFloat, CGFloat) -> Void,
+            onCancel: @escaping () -> Void
+        ) {
+            self.swipeEnabled = isEnabled
+            self.onChanged = onChanged
+            self.onEnded = onEnded
+            self.onCancel = onCancel
+            pan.isEnabled = isEnabled
+            attachIfNeeded()
+        }
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            if window != nil {
+                attachIfNeeded()
+            } else {
+                detach()
+            }
+        }
+
+        private func attachIfNeeded() {
+            guard window != nil else { return }
+            var responder: UIResponder? = next
+            var foundVC: UIViewController?
+            while let current = responder {
+                if let vc = current as? UIViewController,
+                   let view = vc.viewIfLoaded,
+                   isDescendant(of: view),
+                   view.bounds.width > 30 {
+                    foundVC = vc
+                    if hostView !== view {
+                        hostView?.removeGestureRecognizer(pan)
+                        hostView = view
+                        view.addGestureRecognizer(pan)
+                    }
+                    break
+                }
+                responder = current.next
+            }
+            ownerVC = foundVC
+        }
+
+        func detach() {
+            hostView?.removeGestureRecognizer(pan)
+            hostView = nil
+            ownerVC = nil
+            startTouchView = nil
+        }
+
+        @objc private func handlePan(_ gesture: UIPanGestureRecognizer) {
+            guard let host = hostView else { return }
+            let width = max(1, bounds.width > 1 ? bounds.width : host.bounds.width)
+            let dx = gesture.translation(in: host).x
+            switch gesture.state {
+            case .began, .changed:
+                onChanged?(dx, width)
+            case .ended:
+                let vx = gesture.velocity(in: host).x
+                onEnded?(dx, vx, width)
+            case .cancelled, .failed:
+                onCancel?()
+            default:
+                break
+            }
+        }
+
+        private var isActiveTopPage: Bool {
+            guard let vc = ownerVC else { return true }
+            if vc.presentedViewController != nil { return false }
+            guard let nav = vc.navigationController, let top = nav.topViewController else { return true }
+            var current: UIViewController? = vc
+            while let c = current {
+                if c === top { return true }
+                current = c.parent
+            }
+            return false
+        }
+
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+            guard swipeEnabled, window != nil, !isHidden, alpha > 0.01, isActiveTopPage else { return false }
+            let local = touch.location(in: self)
+            guard bounds.contains(local) else { return false }
+
+            // 左右屏幕边缘侧滑热区完全交给 EdgeBackPan / 系统左侧边缘返回，绝不抢占。
+            if let win = window {
+                let pt = touch.location(in: win)
+                if EdgeBackPreferences.enabled {
+                    let screen = EdgeBackScreen.of(win)
+                    if EdgeBackPolicy.direction(
+                        x: pt.x - win.bounds.minX,
+                        width: win.bounds.width,
+                        left: EdgeBackPreferences.width(screen, .left),
+                        right: EdgeBackPreferences.width(screen, .right),
+                        sides: EdgeBackPreferences.sides
+                    ) != nil {
+                        return false
+                    }
+                } else if pt.x - win.bounds.minX <= 24 {
+                    return false
+                }
+            }
+
+            // 不抢分段选择器（常规赛/季后赛等）和系统跟踪控件的拖动。
+            var cur = touch.view
+            while let v = cur {
+                if v is UISegmentedControl || v is UISlider || v is UISwitch || v is UITextInput {
+                    return false
+                }
+                cur = v.superview
+            }
+
+            startTouchView = touch.view
+            return true
+        }
+
+        override func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+            guard gestureRecognizer === pan else {
+                return super.gestureRecognizerShouldBegin(gestureRecognizer)
+            }
+            guard let host = hostView else { return false }
+            let t = pan.translation(in: host)
+            let v = pan.velocity(in: host)
+            let dx = abs(t.x) > 1 ? t.x : v.x
+            let dy = abs(t.y) > 1 ? t.y : v.y
+            guard abs(dx) > abs(dy) * 1.35, abs(dx) > 0.5 else { return false }
+
+            // 内部存在可横向滚动的表格/标签条（如薪资表、历年球队数据、排序胶囊）时，
+            // 只要该横滚区朝当前方向还能继续滚，优先让表格滚；滚到头后再滑即可切换 Tab。
+            var cur = startTouchView
+            while let v = cur, v !== host {
+                if let scroll = v as? UIScrollView,
+                   scroll.isScrollEnabled,
+                   scroll.contentSize.width > scroll.bounds.width + 2 {
+                    let inset = scroll.adjustedContentInset
+                    let minX = -inset.left
+                    let maxX = max(minX, scroll.contentSize.width - scroll.bounds.width + inset.right)
+                    if dx < 0, scroll.contentOffset.x < maxX - 2 { return false }
+                    if dx > 0, scroll.contentOffset.x > minX + 2 { return false }
+                }
+                cur = v.superview
+            }
+            return true
+        }
+
+        func gestureRecognizer(
+            _ gestureRecognizer: UIGestureRecognizer,
+            shouldRequireFailureOf otherGestureRecognizer: UIGestureRecognizer
+        ) -> Bool {
+            // 系统左侧边缘返回始终优先于切 Tab。
+            if let nav = ownerVC?.navigationController,
+               otherGestureRecognizer === nav.interactivePopGestureRecognizer {
+                return true
+            }
+            return false
+        }
+
+        func gestureRecognizer(
+            _ gestureRecognizer: UIGestureRecognizer,
+            shouldBeRequiredToFailBy otherGestureRecognizer: UIGestureRecognizer
+        ) -> Bool {
+            // 仅在竖向 ScrollView 滚动时让水平切 Tab 先判定方向：
+            // 竖滑会立刻 fail 本手势（零延迟）；横滑时本手势胜出并阻止竖向列表抖动。
+            guard let host = hostView,
+                  let scroll = otherGestureRecognizer.view as? UIScrollView,
+                  otherGestureRecognizer === scroll.panGestureRecognizer,
+                  scroll.isDescendant(of: host),
+                  scroll.contentSize.width <= scroll.bounds.width + 2 else {
+                return false
+            }
+            return true
+        }
     }
 }

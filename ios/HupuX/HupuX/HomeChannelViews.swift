@@ -1006,12 +1006,7 @@ struct LeagueStatsView: View {
                                 .foregroundStyle(p.rank <= 3 ? Theme.red : Theme.textTertiary)
                                 .frame(width: 24)
 
-                            AsyncImage(url: URL(string: p.photo)) { phase in
-                                if let img = phase.image { img.resizable().scaledToFill() }
-                                else { Theme.placeholder }
-                            }
-                            .frame(width: 34, height: 34)
-                            .clipShape(Circle())
+                            PlayerHeadshot(url: p.photo, size: 34)
 
                             VStack(alignment: .leading, spacing: 2) {
                                 HStack(spacing: 6) {

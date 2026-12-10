@@ -900,17 +900,23 @@ private func placeholder(_ text: String) -> some View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
 }
 
-/// 队徽默认 fit，头像 fill；自动将虎扑返回的 http:// 升级为 https:// 以通过 iOS ATS。
+/// 队徽默认 fit，头像 fill；自动将虎扑返回的 http:// 升级为 https:// 以通过 iOS ATS，
+/// 并去除虎扑球员头像附带的窄竖 OSS 裁切参数（crop,w_65），避免圆形头像被额外放大削顶。
 func hupuLogo(_ url: String, size: CGFloat, fill: Bool = false) -> some View {
-    let secure = url.hasPrefix("http://") ? "https://" + url.dropFirst(7) : url
-    return AsyncImage(url: URL(string: secure)) { phase in
+    let resolved: String = {
+        if fill && url.contains("hoopchina.com.cn") && (url.contains("crop,w_") || url.contains("/all-backend/")) {
+            return PlayerProfileData.circleAvatarURL(url)
+        }
+        return url.hasPrefix("http://") ? "https://" + url.dropFirst(7) : url
+    }()
+    return AsyncImage(url: URL(string: resolved)) { phase in
         if case .success(let img) = phase {
             if fill { img.resizable().scaledToFill() } else { img.resizable().scaledToFit() }
         } else {
             Theme.placeholder
         }
     }
-    .frame(width: size, height: size)
+    .frame(width: size, height: size, alignment: fill ? .top : .center)
     .clipShape(Circle())
 }
 

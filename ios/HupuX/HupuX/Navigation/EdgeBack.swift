@@ -1353,3 +1353,123 @@ struct EdgeWidthSlider: View {
         return top is AVPlayerViewController ? top : nil
     }
 }
+
+
+// MARK: - Disabling iOS 26+ mid-screen content pop gesture on horizontal-swipe pages
+
+extension View {
+    /// 当本页位于导航栈顶且启用了左右滑切 Tab 时，临时关闭系统 iOS 26+ 的「内容区中间滑返回」
+    /// （`interactiveContentPopGestureRecognizer`），避免与左右滑切 Tab 冲突；
+    /// 左右屏幕边缘侧滑返回（`EdgeBackPan` 与系统 `interactivePopGestureRecognizer`）保持开启。
+    func disableContentPopGesture(_ disabled: Bool = true) -> some View {
+        background(
+            ContentPopGestureDisabler(isDisabled: disabled)
+                .frame(width: 0, height: 0)
+                .accessibilityHidden(true)
+        )
+    }
+}
+
+private struct ContentPopGestureDisabler: UIViewControllerRepresentable {
+    let isDisabled: Bool
+
+    func makeUIViewController(context: Context) -> Controller {
+        let vc = Controller()
+        vc.isDisabled = isDisabled
+        return vc
+    }
+
+    func updateUIViewController(_ uiViewController: Controller, context: Context) {
+        uiViewController.isDisabled = isDisabled
+        uiViewController.sync()
+    }
+
+    static func dismantleUIViewController(_ uiViewController: Controller, coordinator: ()) {
+        uiViewController.restore()
+    }
+
+    final class Controller: UIViewController {
+        var isDisabled = false
+        private weak var disabledNav: UINavigationController?
+
+        override func viewDidLoad() {
+            super.viewDidLoad()
+            view.isUserInteractionEnabled = false
+            view.backgroundColor = .clear
+        }
+
+        override func didMove(toParent parent: UIViewController?) {
+            super.didMove(toParent: parent)
+            sync()
+        }
+
+        override func viewWillAppear(_ animated: Bool) {
+            super.viewWillAppear(animated)
+            sync()
+        }
+
+        override func viewDidAppear(_ animated: Bool) {
+            super.viewDidAppear(animated)
+            sync()
+        }
+
+        override func viewDidLayoutSubviews() {
+            super.viewDidLayoutSubviews()
+            if isDisabled { sync() }
+        }
+
+        override func viewWillDisappear(_ animated: Bool) {
+            super.viewWillDisappear(animated)
+            restore()
+            transitionCoordinator?.animate(alongsideTransition: nil) { [weak self] context in
+                if context.isCancelled {
+                    self?.sync()
+                }
+            }
+        }
+
+        override func viewDidDisappear(_ animated: Bool) {
+            super.viewDidDisappear(animated)
+            restore()
+        }
+
+        private var isTopInNavigationStack: Bool {
+            guard let nav = navigationController, let top = nav.topViewController else { return false }
+            var current: UIViewController? = self
+            while let vc = current {
+                if vc === top { return true }
+                current = vc.parent
+            }
+            return false
+        }
+
+        func sync() {
+            #if !targetEnvironment(macCatalyst)
+            if #available(iOS 26.0, *) {
+                if isDisabled, viewIfLoaded?.window != nil, isTopInNavigationStack, let nav = navigationController {
+                    if let old = disabledNav, old !== nav {
+                        old.interactiveContentPopGestureRecognizer?.isEnabled = true
+                    }
+                    disabledNav = nav
+                    if nav.interactiveContentPopGestureRecognizer?.isEnabled != false {
+                        nav.interactiveContentPopGestureRecognizer?.isEnabled = false
+                    }
+                } else {
+                    restore()
+                }
+            }
+            #endif
+        }
+
+        func restore() {
+            #if !targetEnvironment(macCatalyst)
+            if #available(iOS 26.0, *) {
+                if let nav = disabledNav {
+                    nav.interactiveContentPopGestureRecognizer?.isEnabled = true
+                    disabledNav = nil
+                }
+            }
+            #endif
+        }
+    }
+}

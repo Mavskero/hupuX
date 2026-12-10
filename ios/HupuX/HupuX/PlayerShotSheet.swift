@@ -171,7 +171,7 @@ struct PlayerShotSheet: View {
                             Theme.placeholder
                         }
                     }
-                    .frame(width: 52, height: 52)
+                    .frame(width: 52, height: 52, alignment: .top)
                     .background(Theme.placeholder)
                     .clipShape(RoundedRectangle(cornerRadius: 8))
 
@@ -327,12 +327,7 @@ struct PlayerShotSheet: View {
     }
 
     private func optimizedAvatarUrl(_ raw: String) -> String {
-        guard !raw.isEmpty else { return "" }
-        let secure = raw.hasPrefix("http://") ? "https://" + raw.dropFirst(7) : raw
-        if secure.contains("hoopchina.com.cn"), !secure.contains("?") {
-            return secure + "?x-oss-process=image/resize,m_lfit,w_300"
-        }
-        return secure
+        PlayerProfileData.circleAvatarURL(raw)
     }
 
     private func scoreLine(_ d: PlayerMatchShotData) -> String {

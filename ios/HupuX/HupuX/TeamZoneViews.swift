@@ -303,13 +303,21 @@ struct TeamZoneTabBar: View {
             }
             .padding(.horizontal, 6)
 
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 4) {
-                    ForEach(tabs) { tab in
-                        tabButton(tab, stretch: false)
+            ScrollViewReader { proxy in
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 4) {
+                        ForEach(tabs) { tab in
+                            tabButton(tab, stretch: false)
+                                .id(tab)
+                        }
+                    }
+                    .padding(.horizontal, 8)
+                }
+                .onChange(of: selected) { _, next in
+                    withAnimation(.easeInOut(duration: 0.2)) {
+                        proxy.scrollTo(next, anchor: .center)
                     }
                 }
-                .padding(.horizontal, 8)
             }
         }
         .fixedSize(horizontal: false, vertical: true)
@@ -742,21 +750,27 @@ struct TeamPlayersTabContent: View {
                             .font(Theme.font(12, weight: .bold))
                             .monospacedDigit()
                             .foregroundStyle(Theme.red)
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
                     }
                     Text(p.name)
                         .font(Theme.font(15, weight: .semibold))
                         .foregroundStyle(Theme.textPrimary)
                         .lineLimit(1)
+                        .layoutPriority(1)
                     if !p.position.isEmpty {
                         Text(p.position)
                             .font(Theme.font(11))
                             .foregroundStyle(Theme.textTertiary)
                             .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
                     }
                     if p.isInjured {
                         Text("伤病")
                             .font(Theme.font(10, weight: .bold))
                             .foregroundStyle(.white)
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
                             .padding(.horizontal, 5)
                             .padding(.vertical, 1)
                             .background(Color.orange, in: RoundedRectangle(cornerRadius: 4))
@@ -1345,12 +1359,16 @@ struct TeamLogoImage: View {
     }
 }
 
-private struct PlayerHeadshot: View {
+struct PlayerHeadshot: View {
     let url: String
     let size: CGFloat
 
+    private var resolvedURL: URL? {
+        URL(string: PlayerProfileData.circleAvatarURL(url))
+    }
+
     var body: some View {
-        AsyncImage(url: URL(string: url)) { phase in
+        AsyncImage(url: resolvedURL) { phase in
             if let img = phase.image {
                 img.resizable().scaledToFill()
             } else {
@@ -1361,7 +1379,7 @@ private struct PlayerHeadshot: View {
                     .background(Theme.placeholder)
             }
         }
-        .frame(width: size, height: size)
+        .frame(width: size, height: size, alignment: .top)
         .clipShape(Circle())
     }
 }

@@ -88,6 +88,22 @@ nonisolated struct PlayerProfileData: Hashable, Sendable {
         return base + "?x-oss-process=image/resize,m_lfit,h_240/crop,w_195,g_center"
     }
 
+    /// 统一生成圆形头像 URL：去掉虎扑附带的窄竖裁切（如 `h_88/crop,w_65,g_center`，它会导致
+    /// 圆形 `scaledToFill` 额外放大 1.35×、脸部偏大且削顶），统一按原图比例缩放到高 180px，
+    /// 与无裁切参数的新头像（.avif 等）保持一致的头部大小与 3x 清晰度。
+    static func circleAvatarURL(_ raw: String) -> String {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return "" }
+        let secure: String = {
+            if trimmed.hasPrefix("//") { return "https:" + trimmed }
+            if trimmed.hasPrefix("http://") { return "https://" + trimmed.dropFirst(7) }
+            return trimmed
+        }()
+        guard secure.contains("hoopchina.com.cn") else { return secure }
+        let base = secure.components(separatedBy: "?").first ?? secure
+        return base + "?x-oss-process=image/resize,m_lfit,h_180"
+    }
+
     var displayAvatar: String {
         let raw = bigPhoto.isEmpty ? photo : bigPhoto
         return Self.portraitAvatarURL(raw)
