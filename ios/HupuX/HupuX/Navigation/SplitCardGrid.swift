@@ -35,7 +35,7 @@ struct SplitCardGrid<Item, ID: Hashable, Card: View>: View {
     @ViewBuilder var card: (Int, Item) -> Card
 
     var body: some View {
-        if layout == .split, let listWidth = SplitMetrics.shared.listWidth {
+        if !FeedLayoutSettings.shared.isSingleColumn, layout == .split, let listWidth = SplitMetrics.shared.listWidth {
             SplitCardCanvas(
                 items: items,
                 id: id,

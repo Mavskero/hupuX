@@ -38,6 +38,40 @@ final class ThemeSettings {
     func toggle() { amoled.toggle() }
 }
 
+/// 宽屏（内屏 / iPad 未展开分栏时）列表每行列数设置，持久化在 UserDefaults。
+enum FeedColumnPreference: String, CaseIterable, Identifiable, Sendable {
+    case two = "two"
+    case one = "one"
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .two: "双列"
+        case .one: "单列"
+        }
+    }
+}
+
+@MainActor
+@Observable
+final class FeedLayoutSettings {
+    static let shared = FeedLayoutSettings()
+
+    static let key = "app.feedColumns.v1"
+
+    var preference: FeedColumnPreference {
+        didSet { UserDefaults.standard.set(preference.rawValue, forKey: Self.key) }
+    }
+
+    var isSingleColumn: Bool { preference == .one }
+
+    private init() {
+        let raw = UserDefaults.standard.string(forKey: Self.key)
+        preference = raw.flatMap(FeedColumnPreference.init(rawValue:)) ?? .two
+    }
+}
+
 /// 字体大小设置，持久化在 UserDefaults（80% ~ 140% 无级调节与快捷档位）。
 /// 标题（帖子列表和帖子页的标题）、正文（主楼正文和其余文字）、评论（评论和楼中楼回复的正文）各有一个比例。
 @MainActor

@@ -13,7 +13,11 @@ nonisolated enum TabLayout: Equatable, Sendable {
         }
     }
 
+    @MainActor
     func feedColumns(detailOpen: Bool = false) -> [GridItem] {
+        if FeedLayoutSettings.shared.isSingleColumn {
+            return [GridItem(.flexible(), spacing: 10, alignment: .top)]
+        }
         if self == .portrait || (self == .split && !detailOpen) {
             return Array(repeating: GridItem(.flexible(), spacing: 10, alignment: .top), count: 2)
         }
@@ -33,6 +37,7 @@ nonisolated enum TabLayout: Equatable, Sendable {
         (width - 2 * feedInset - feedSpacing) / 2 + 2 * feedInset
     }
 
+    @MainActor
     var feedColumns: [GridItem] {
         feedColumns(detailOpen: false)
     }
@@ -43,6 +48,9 @@ nonisolated enum TabLayout: Equatable, Sendable {
     /// `inset` is the feed's horizontal padding on each side. Use with a `.leading` grid alignment.
     @MainActor
     func cardColumns(detailOpen: Bool, inset: CGFloat = feedInset) -> [GridItem] {
+        if FeedLayoutSettings.shared.isSingleColumn {
+            return [GridItem(.flexible(), spacing: Self.feedSpacing, alignment: .top)]
+        }
         guard self == .split, let listWidth = SplitMetrics.shared.listWidth else {
             return feedColumns(detailOpen: detailOpen)
         }

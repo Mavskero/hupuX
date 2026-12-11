@@ -1023,12 +1023,29 @@ struct PlayerDetailView: View {
             if gameLogLoading && gameLog == nil {
                 loadingPlaceholder("加载逐场数据中…")
             } else if let log = gameLog,
-                      let table = log.tablesByStage[gameLogStage] ?? log.tablesByStage.values.first,
-                      !table.rows.isEmpty {
+                      let rawTable = log.tablesByStage[gameLogStage] ?? log.tablesByStage.values.first,
+                      !rawTable.rows.isEmpty {
+                // 逐场日志不需要重复显示球员自己的「球队」列，只保留「对手」列
+                let table: PlayerStatsTable = {
+                    guard let teamCol = rawTable.headers.firstIndex(of: "球队"),
+                          rawTable.headers.contains("对手") else {
+                        return rawTable
+                    }
+                    var headers = rawTable.headers
+                    headers.remove(at: teamCol)
+                    let rows = rawTable.rows.map { row -> [String] in
+                        guard row.indices.contains(teamCol) else { return row }
+                        var r = row
+                        r.remove(at: teamCol)
+                        return r
+                    }
+                    return PlayerStatsTable(headers: headers, rows: rows)
+                }()
+                let frozenCount = table.headers.count < rawTable.headers.count ? 2 : 3
                 let winCol = table.headers.firstIndex(of: "胜负")
                 PlayerFrozenStatsTable(
                     table: table,
-                    frozenColumnCount: 3,
+                    frozenColumnCount: frozenCount,
                     highlightFirstRowAsSummary: false,
                     colorizeWinLossColumn: winCol
                 )
@@ -1839,7 +1856,7 @@ private struct PlayerFrozenStatsTable: View {
     }
 
     private func colWidth(_ idx: Int, title: String) -> CGFloat {
-        if idx == 0 { return title == "日期" ? 76 : 64 }
+        if idx == 0 { return title == "日期" ? 48 : 64 }
         if title == "球队" || title == "对手" { return 54 }
         if title == "主客" || title == "胜负" || title == "首发" || title == "年龄" { return 36 }
         if title == "首发/出场" || title == "上场时间" { return 64 }
@@ -1866,6 +1883,7 @@ private struct PlayerFrozenStatsTable: View {
                     }
                 }
                 .padding(.leading, 10)
+                .padding(.trailing, 4)
                 .background(Theme.placeholder.opacity(0.7))
 
                 Divider()
@@ -1884,6 +1902,7 @@ private struct PlayerFrozenStatsTable: View {
                         }
                     }
                     .padding(.leading, 10)
+                    .padding(.trailing, 4)
                     .background(isSummary ? Theme.red.opacity(0.06) : Color.clear)
                     if rIdx < rows.count - 1 { Divider().opacity(0.35) }
                 }

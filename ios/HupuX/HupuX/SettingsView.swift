@@ -11,6 +11,7 @@ import Shared
 struct SettingsView: View {
     @ObservedObject private var session = Session.shared
     @State private var fontSettings = FontSettings.shared
+    @State private var feedLayoutSettings = FeedLayoutSettings.shared
     @State private var scoreTabSettings = ScoreTabSettings.shared
     @State private var recommendZones = HomeRecommendZonesStore.shared
     @State private var pinnedZones = PinnedZonesStore.shared
@@ -53,6 +54,7 @@ struct SettingsView: View {
             VStack(spacing: 12) {
                 statusCard
                 fontSizeCard
+                feedLayoutCard
                 edgeBackCard
                 pullRefreshCard
                 homeRecommendZonesCard
@@ -186,6 +188,33 @@ struct SettingsView: View {
                 Text("A")
                     .font(.system(size: 21, weight: .bold))
                     .foregroundStyle(Theme.textPrimary)
+            }
+        }
+    }
+
+    private var feedLayoutCard: some View {
+        card {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(spacing: 8) {
+                    Text("列表列数")
+                        .font(Theme.font(16, weight: .bold))
+                        .foregroundStyle(Theme.textPrimary)
+                    Spacer()
+                    Text(feedLayoutSettings.preference.title)
+                        .font(Theme.font(12, weight: .medium))
+                        .foregroundStyle(feedLayoutSettings.isSingleColumn ? Theme.red : Theme.textSecondary)
+                }
+
+                Picker("宽屏每行列数", selection: $feedLayoutSettings.preference) {
+                    ForEach(FeedColumnPreference.allCases) { option in
+                        Text(option.title).tag(option)
+                    }
+                }
+                .pickerStyle(.segmented)
+
+                Text("屏幕足够宽时（内屏、iPad 未展开分栏阅读区时）首页、专区、发现、评分和搜索等列表每行显示的列数。默认双列，切为单列后每行仅显示 1 栏。")
+                    .font(Theme.font(12))
+                    .foregroundStyle(Theme.textTertiary)
             }
         }
     }
