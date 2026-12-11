@@ -2,7 +2,7 @@
 //  SettingsView.swift
 //  HupuX
 //
-//  设置：登录状态 + 侧滑返回 + 下拉刷新距离 + 首页推荐专区 + 发现侧栏固定专区 + 评分侧栏分区 + Cookie + 回复签名 + 关于。
+//  设置：登录状态 + 侧滑返回 + 下拉刷新距离 + 内屏自动旋转 + 首页推荐专区 + 发现侧栏固定专区 + 评分侧栏分区 + Cookie + 回复签名 + 关于。
 //
 
 import SwiftUI
@@ -48,6 +48,8 @@ struct SettingsView: View {
     // 下拉刷新触发距离
     @AppStorage(PullRefreshPreferences.triggerKey) private var pullRefreshTrigger = PullRefreshPreferences.defaultTrigger
     @AppStorage(PullRefreshPreferences.hapticsKey) private var pullRefreshHaptics = true
+    // 内屏旋转限制
+    @AppStorage(InnerRotationLimit.key) private var innerRotation = InnerRotationLimit.defaultValue.rawValue
 
     var body: some View {
         ScrollView {
@@ -57,6 +59,7 @@ struct SettingsView: View {
                 feedLayoutCard
                 edgeBackCard
                 pullRefreshCard
+                innerRotationCard
                 homeRecommendZonesCard
                 discoverPinnedZonesCard
                 scoreSidebarCard
@@ -295,6 +298,24 @@ struct SettingsView: View {
                 }
 
                 Text("像安卓的返回手势：从屏幕左边缘或右边缘向内滑，依次收起键盘、关闭图片和弹出页、收起侧栏、返回上一页；在发现、评分、搜索、我的页面回到首页；在首页最上级回到顶部并刷新，之后 3 秒内再滑一次退出。内屏横屏点开帖子分栏后，左侧侧滑直接关闭右侧阅读区，右侧侧滑返回上一篇打开的帖子（没有上一篇时关闭阅读区）。\n\n侧滑区域宽度按左右、内外屏分开设置（内屏指 iPhone Duo 展开后的大屏，iPad 也用这一组）；内屏左侧默认宽 40%，留出保护壳边框。拖动滑杆时屏幕边缘会显示一层半透明区域，就是当前的感应宽度。触发距离是手指向内滑多远松手才返回（窄窗格按比例缩短），默认 75 pt。")
+                    .font(Theme.font(12))
+                    .foregroundStyle(Theme.textTertiary)
+            }
+        }
+    }
+
+    private var innerRotationCard: some View {
+        card {
+            VStack(alignment: .leading, spacing: 12) {
+                Text("内屏自动旋转")
+                    .font(Theme.font(16, weight: .bold))
+                    .foregroundStyle(Theme.textPrimary)
+                Picker("内屏自动旋转", selection: $innerRotation) {
+                    ForEach(InnerRotationLimit.allCases) { Text($0.title).tag($0.rawValue) }
+                }
+                .pickerStyle(.segmented)
+                .onChange(of: innerRotation) { _, _ in InnerScreenRotation.refreshAll() }
+                Text(InnerRotationLimit.footer)
                     .font(Theme.font(12))
                     .foregroundStyle(Theme.textTertiary)
             }

@@ -408,6 +408,7 @@ struct EdgeBackInstaller: UIViewRepresentable {
             EdgeBackMedia.mainWindow = window
             WindowEdgeBack.install(on: window)
             WindowEdgeBack.installOnNewWindows()
+            InnerScreenRotation.install()
         }
     }
 }
