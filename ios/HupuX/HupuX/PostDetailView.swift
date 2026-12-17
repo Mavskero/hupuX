@@ -9,6 +9,17 @@
 import SwiftUI
 import Shared
 
+private extension View {
+    /// iOS 27 上划会收起导航栏，进入下一层再返回时又会展开。不要让这段高度变化移动评论。
+    @ViewBuilder func stableReplyInsets() -> some View {
+        if #available(iOS 27.0, *) {
+            toolbarMinimizationSafeAreaAdjustment(.disabled, for: .navigationBar)
+        } else {
+            self
+        }
+    }
+}
+
 struct PostDetailView: View {
     @Environment(AppRouter.self) private var router
     let tid: String
@@ -54,9 +65,6 @@ struct PostDetailView: View {
         var hasMoreComments: Bool
     }
 
-    /// Set when the page was rebuilt from a layout change: it shows what it had, without reloading.
-    @State private var restored = false
-
     init(tid: String) {
         self.tid = tid
         if let h = LayoutHandoff.shared.restore(Handoff.self, for: "post.\(tid)"), h.detail != nil {
@@ -73,7 +81,6 @@ struct PostDetailView: View {
             _commentPage = State(initialValue: h.commentPage)
             _hasMoreComments = State(initialValue: h.hasMoreComments)
             _loading = State(initialValue: false)
-            _restored = State(initialValue: true)
         }
     }
 
@@ -120,7 +127,7 @@ struct PostDetailView: View {
                                     isLiked: likedPids.contains(c.pid),
                                     onLike: canInteract ? { Task { await toggleLike(c) } } : nil,
                                     onReply: canInteract && c.desktopPage > 0 ? { replyTarget = c; showReply = true } : nil,
-                                    onSubReplies: c.replyCount > 0 ? { openSubReplies(c) } : nil
+                                    onSubReplies: c.pid.isEmpty ? nil : { openSubReplies(c) }
                                 )
                                 .equatable()
                                 .padding(.horizontal, 14)
@@ -162,6 +169,7 @@ struct PostDetailView: View {
         }
         .navigationTitle(navTitle)
         .navigationBarTitleDisplayMode(.inline)
+        .stableReplyInsets()
         .detailTabBarVisibility()
         .toolbar {
             if canInteract {
@@ -193,7 +201,8 @@ struct PostDetailView: View {
             }
         }
         .fullScreenCover(item: $viewerImage) { ImageViewer(url: $0.url) }
-        .task { if !restored { await load() } }
+        // 侧滑返回时 .task 也会执行，保留原来的评论分页、排序和阅读位置。
+        .task { if detail == nil { await load() } }
         .onChange(of: handoffTrigger) { saveHandoff() }
     }
 
@@ -329,7 +338,8 @@ struct PostDetailView: View {
         do {
             let mobile = try await Deps.shared.hupuScraper.fetchPost(tid: tid)
             detail = mobile
-            comments = mobile.comments
+            // 亮评和第一页可能包含同一条回复，滚动定位和 ForEach 都要求 pid 唯一。
+            comments = mobile.comments.unique(by: \.pid)
             hasMoreComments = mobile.hasMoreComments
             commentPage = 1
             if loggedIn {
@@ -351,16 +361,16 @@ struct PostDetailView: View {
         guard !loadingMoreComments, hasMoreComments else { return }
         loadingMoreComments = true
         let next = commentPage + 1
-        let existing = Set(comments.map { $0.pid })
+        var existing = Set(comments.map(\.pid))
         do {
             if canInteract {
                 let d = try await Deps.shared.desktopScraper.fetchPostReplies(tid: tid, page: Int32(next))
-                comments += d.comments.filter { !existing.contains($0.pid) }
+                comments += d.comments.filter { existing.insert($0.pid).inserted }
                 hasMoreComments = d.currentPage < d.totalPages
             } else {
                 let pair = try await Deps.shared.hupuScraper.fetchReplyList(tid: tid, page: Int32(next))
                 let more = (pair.first as? [Comment]) ?? []
-                comments += more.filter { !existing.contains($0.pid) }
+                comments += more.filter { existing.insert($0.pid).inserted }
                 hasMoreComments = (pair.second as? KotlinBoolean)?.boolValue ?? false
             }
             commentPage = next
@@ -570,24 +580,9 @@ struct CommentCardView: View {
                     likeButton
                 }
 
-                if let quote = comment.quoteContent, !quote.isEmpty {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("@\(comment.quoteUsername ?? "")").font(Theme.font(12, weight: .medium)).foregroundStyle(Theme.red)
-                        Text(HTMLText.plain(quote)).font(Theme.commentFont(14)).foregroundStyle(Theme.textSecondary)
-                            .lineSpacing(Theme.commentScaled(3))
-                    }
-                    .padding(.horizontal, 10).padding(.vertical, 7)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(Theme.appBg).clipShape(RoundedRectangle(cornerRadius: 8))
-                }
-
                 let parsed = HTMLText.parseCached(comment.content)
-                if !parsed.text.isEmpty {
-                    // 评论正文默认和主楼正文一样大（15），行距也接近主楼；字号跟「评论」比例走。
-                    Text(parsed.text).font(Theme.commentFont(15)).foregroundStyle(Theme.textPrimary)
-                        .lineSpacing(Theme.commentScaled(5))
-                        .fixedSize(horizontal: false, vertical: true)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                if !parsed.text.isEmpty || comment.quoteContent?.isEmpty == false {
+                    replyText(parsed.text)
                 }
                 ForEach(Array(parsed.images.enumerated()), id: \.offset) { _, url in
                     // 图片先按地址里的原图尺寸留好位置：评论往回翻时会重建、图片重新加载，大小不变才不会把页面顶得跳。
@@ -635,6 +630,39 @@ struct CommentCardView: View {
         .clipShape(RoundedRectangle(cornerRadius: 12))
         .shadow(color: .black.opacity(0.05), radius: 2, x: 0, y: 1)
         .fullScreenCover(item: $viewerImage) { ImageViewer(url: $0.url) }
+    }
+
+    /// 只让引用和正文进入楼中楼，图片、用户链接和操作按钮保留各自的点击行为。
+    @ViewBuilder private func replyText(_ text: String) -> some View {
+        let content = VStack(alignment: .leading, spacing: 5) {
+            if let quote = comment.quoteContent, !quote.isEmpty {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("@\(comment.quoteUsername ?? "")").font(Theme.font(12, weight: .medium)).foregroundStyle(Theme.red)
+                    Text(HTMLText.plain(quote)).font(Theme.commentFont(14)).foregroundStyle(Theme.textSecondary)
+                        .lineSpacing(Theme.commentScaled(3))
+                }
+                .padding(.horizontal, 10).padding(.vertical, 7)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Theme.appBg).clipShape(RoundedRectangle(cornerRadius: 8))
+            }
+
+            if !text.isEmpty {
+                // 评论正文默认和主楼正文一样大（15），行距也接近主楼；字号跟「评论」比例走。
+                Text(text).font(Theme.commentFont(15)).foregroundStyle(Theme.textPrimary)
+                    .lineSpacing(Theme.commentScaled(5))
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+        if let onSubReplies {
+            Button(action: onSubReplies) {
+                content.contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityHint("查看这条评论的回复")
+        } else {
+            content
+        }
     }
 
     @ViewBuilder private func userLink<V: View>(@ViewBuilder _ content: () -> V) -> some View {
@@ -696,7 +724,7 @@ struct SubRepliesView: View {
                     ForEach(replies, id: \.pid) { c in
                         CommentCardView(
                             comment: c,
-                            onSubReplies: c.replyCount > 0 ? { openSubReplies(c) } : nil
+                            onSubReplies: c.pid.isEmpty ? nil : { openSubReplies(c) }
                         )
                         .padding(.horizontal, 14)
                     }
@@ -708,8 +736,9 @@ struct SubRepliesView: View {
         .background(Theme.appBg)
         .navigationTitle("回复详情")
         .navigationBarTitleDisplayMode(.inline)
+        .stableReplyInsets()
         .detailTabBarVisibility()
-        .task { await load() }
+        .task { if loading { await load() } }
     }
 
     private func openSubReplies(_ comment: Comment) {
@@ -729,7 +758,7 @@ struct SubRepliesView: View {
             do {
                 let list = try await fetch()
                 if !list.isEmpty {
-                    replies = list
+                    replies = list.unique(by: \.pid)
                     loading = false
                     return
                 }

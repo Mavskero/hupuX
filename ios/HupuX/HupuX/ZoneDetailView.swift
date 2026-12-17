@@ -15,7 +15,6 @@ struct ZoneDetailView: View {
     @Environment(AppRouter.self) private var router
     @Environment(\.tabLayout) private var layout
     @Environment(\.isSplitDetailOpen) private var isSplitDetailOpen
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     let topicId: Int32
     let name: String
@@ -168,21 +167,9 @@ struct ZoneDetailView: View {
         .clipped()
         .hupuRefreshable { await refreshAll() }
         .background(Theme.appBg)
-        .background(
-            ZoneTabSwipeInstaller(
-                isEnabled: availableTabs.count > 1,
-                onChanged: { dx, width in
-                    handleTabSwipeChanged(dx: dx, width: width)
-                },
-                onEnded: { dx, velocityX, width in
-                    handleTabSwipeEnded(dx: dx, velocityX: velocityX, width: width)
-                },
-                onCancel: {
-                    withAnimation(.smooth(duration: 0.2)) { tabDragOffset = 0 }
-                }
-            )
-            .accessibilityHidden(true)
-        )
+        .background {
+            ZoneTabSwipe(tabs: availableTabs, selection: $activeTab, offset: $tabDragOffset)
+        }
         .disableContentPopGesture(availableTabs.count > 1)
         .overlay(alignment: .bottomTrailing) {
             if activeTab == .forum && Deps.shared.cookieStorage.isLoggedIn {
@@ -461,23 +448,37 @@ struct ZoneDetailView: View {
         } catch {}
         loadingMore = false
     }
+}
 
-    // MARK: - 球队专区左右滑动切换 Tab
+// 发现分类和球队专区共用方向判定与切页阈值。手势挂在静止的滚动区域，只有列表内容跟手移动。
+struct ZoneTabSwipe<Tab: Equatable>: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let tabs: [Tab]
+    @Binding var selection: Tab
+    @Binding var offset: CGFloat
+
+    var body: some View {
+        ZoneTabSwipeInstaller(
+            isEnabled: tabs.count > 1,
+            onChanged: handleTabSwipeChanged,
+            onEnded: handleTabSwipeEnded,
+            onCancel: { withAnimation(.smooth(duration: 0.2)) { offset = 0 } }
+        )
+        .accessibilityHidden(true)
+    }
 
     private func handleTabSwipeChanged(dx: CGFloat, width: CGFloat) {
-        let tabs = availableTabs
-        guard let idx = tabs.firstIndex(of: activeTab), tabs.count > 1 else { return }
+        guard let idx = tabs.firstIndex(of: selection), tabs.count > 1 else { return }
         let hasNeighbor = (dx < 0 && idx < tabs.count - 1) || (dx > 0 && idx > 0)
         // 有相邻分区时近似 1:1 跟手，首尾边界处柔和橡皮筋回弹
         let damped = hasNeighbor ? dx * 0.85 : dx * 0.22
         let maxTravel = max(120, width * 0.6)
-        tabDragOffset = min(maxTravel, max(-maxTravel, damped))
+        offset = min(maxTravel, max(-maxTravel, damped))
     }
 
     private func handleTabSwipeEnded(dx: CGFloat, velocityX: CGFloat, width: CGFloat) {
-        let tabs = availableTabs
-        guard let idx = tabs.firstIndex(of: activeTab), tabs.count > 1 else {
-            withAnimation(.smooth(duration: 0.18)) { tabDragOffset = 0 }
+        guard let idx = tabs.firstIndex(of: selection), tabs.count > 1 else {
+            withAnimation(.smooth(duration: 0.18)) { offset = 0 }
             return
         }
         // UIPanGestureRecognizer 触发前已经走过约 8~10pt 死区，所以这里阈值放低以匹配真实拇指轻滑
@@ -490,26 +491,26 @@ struct ZoneDetailView: View {
         } else if goPrev, idx > 0 {
             commitTabSwitch(to: tabs[idx - 1], incomingFromRight: false, width: width)
         } else {
-            withAnimation(.smooth(duration: 0.2)) { tabDragOffset = 0 }
+            withAnimation(.smooth(duration: 0.2)) { offset = 0 }
         }
     }
 
-    private func commitTabSwitch(to next: TeamZoneTab, incomingFromRight: Bool, width: CGFloat) {
+    private func commitTabSwitch(to next: Tab, incomingFromRight: Bool, width: CGFloat) {
         withAnimation(.easeInOut(duration: 0.18)) {
-            activeTab = next
+            selection = next
         }
         if reduceMotion {
-            tabDragOffset = 0
+            offset = 0
             return
         }
         let slideIn = min(width * 0.28, 120)
         var tx = Transaction()
         tx.disablesAnimations = true
         withTransaction(tx) {
-            tabDragOffset = incomingFromRight ? slideIn : -slideIn
+            offset = incomingFromRight ? slideIn : -slideIn
         }
         withAnimation(.smooth(duration: 0.22)) {
-            tabDragOffset = 0
+            offset = 0
         }
     }
 }

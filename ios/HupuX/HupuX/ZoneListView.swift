@@ -17,7 +17,13 @@ struct ZoneListView: View {
     @State private var pinnedStore = PinnedZonesStore.shared
     @State private var recommendStore = HomeRecommendZonesStore.shared
     @State private var selectedCategory: Int32?
+    @State private var tabDragOffset: CGFloat = 0
     @State private var showPinManager = false
+
+    // nil 是「全部」，接口返回的 0 是「热门」。
+    private var categoryTabs: [Int32?] {
+        [nil] + catalog.categories.map { $0.categoryId }
+    }
 
     private var currentZoneId: Int32? {
         router.currentPrimaryZoneId(for: .discover)
@@ -113,20 +119,27 @@ struct ZoneListView: View {
     private var categoryFilterBar: some View {
         VStack(spacing: 0) {
             Color.clear.frame(height: 1)
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
-                    categoryChip(title: "全部", id: nil)
-                    ForEach(catalog.categories, id: \.categoryId) { cat in
-                        categoryChip(
-                            title: cat.categoryId == 0 ? "热门" : cat.name,
-                            id: cat.categoryId
-                        )
+            ScrollViewReader { proxy in
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        categoryChip(title: "全部", id: nil)
+                        ForEach(catalog.categories, id: \.categoryId) { cat in
+                            categoryChip(
+                                title: cat.categoryId == 0 ? "热门" : cat.name,
+                                id: cat.categoryId
+                            )
+                        }
+                    }
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 9)
+                }
+                .contentMargins(.vertical, 0, for: .scrollContent)
+                .onChange(of: selectedCategory) { _, next in
+                    withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) {
+                        proxy.scrollTo(next, anchor: .center)
                     }
                 }
-                .padding(.horizontal, 14)
-                .padding(.vertical, 9)
             }
-            .contentMargins(.vertical, 0, for: .scrollContent)
             .frame(height: 48)
             .clipped()
         }
@@ -149,6 +162,8 @@ struct ZoneListView: View {
                 .background(sel ? Theme.red : Theme.appBg, in: Capsule())
         }
         .buttonStyle(.plain)
+        .accessibilityAddTraits(sel ? .isSelected : [])
+        .id(id)
     }
 
     @ViewBuilder
@@ -183,8 +198,16 @@ struct ZoneListView: View {
                 }
                 .padding(.horizontal, 14)
                 .padding(.vertical, 10)
+                .offset(x: tabDragOffset)
             }
             .hupuRefreshable { await catalog.loadIfNeeded(force: true) }
+            .id(selectedCategory)
+            .background {
+                ZoneTabSwipe(tabs: categoryTabs, selection: $selectedCategory, offset: $tabDragOffset)
+            }
+            .onChange(of: categoryTabs) { _, tabs in
+                if !tabs.contains(selectedCategory) { selectedCategory = nil }
+            }
         }
     }
 
