@@ -38,8 +38,12 @@ struct PostDetailView: View {
     @State private var bodyReady = false
     @State private var scrollPosition: PostScrollTarget?
 
-    @State private var showReply = false
-    @State private var replyTarget: Comment?          // nil = 回复主帖
+    /// 弹层显示的引用和发送时使用的 pid 始终来自同一次点击。
+    private struct ReplyDraft: Identifiable {
+        let id = UUID()
+        let target: Comment? // nil = 回复主帖
+    }
+    @State private var replyDraft: ReplyDraft?
     @State private var sortMode = 0                   // 0 正序, 1 倒序, 2 最热
     @State private var commentPage = 1
     @State private var hasMoreComments = false
@@ -126,7 +130,7 @@ struct PostDetailView: View {
                                     comment: c,
                                     isLiked: likedPids.contains(c.pid),
                                     onLike: canInteract ? { Task { await toggleLike(c) } } : nil,
-                                    onReply: canInteract && c.desktopPage > 0 ? { replyTarget = c; showReply = true } : nil,
+                                    onReply: canInteract && c.desktopPage > 0 ? { replyDraft = ReplyDraft(target: c) } : nil,
                                     onSubReplies: c.pid.isEmpty ? nil : { openSubReplies(c) }
                                 )
                                 .equatable()
@@ -192,12 +196,12 @@ struct PostDetailView: View {
         .safeAreaInset(edge: .bottom) {
             if canInteract { replyBar.readableDetail() }
         }
-        .sheet(isPresented: $showReply) {
+        .sheet(item: $replyDraft) { draft in
             ReplySheet(
-                target: replyTarget,
+                target: draft.target,
                 signature: Deps.shared.cookieStorage.replySignature
             ) { content in
-                await submitReply(content)
+                await submitReply(content, to: draft.target)
             }
         }
         .fullScreenCover(item: $viewerImage) { ImageViewer(url: $0.url) }
@@ -217,8 +221,7 @@ struct PostDetailView: View {
 
     private var replyBar: some View {
         Button {
-            replyTarget = nil
-            showReply = true
+            replyDraft = ReplyDraft(target: nil)
         } label: {
             HStack {
                 Image(systemName: "square.and.pencil")
@@ -401,9 +404,10 @@ struct PostDetailView: View {
         } catch {}
     }
 
-    private func submitReply(_ content: String) async -> Bool {
+    private func submitReply(_ content: String, to target: Comment?) async -> Bool {
         guard canInteract else { return false }
-        let quoteId = replyTarget?.pid ?? "0"
+        if let target, (Int64(target.pid) ?? 0) <= 0 { return false }
+        let quoteId = target?.pid ?? "0"
         do {
             try await Deps.shared.desktopScraper.createReply(
                 tid: tid, fid: fid, topicId: desktop?.topicId ?? "",
@@ -458,12 +462,8 @@ struct ReplySheet: View {
             NavigationStack {
                 VStack(spacing: 0) {
                     if let target {
-                        HStack {
-                            Text("回复 @\(target.username)")
-                                .font(Theme.font(12)).foregroundStyle(Theme.textSecondary)
-                            Spacer()
-                        }
-                        .padding(.horizontal, 16).padding(.top, 10)
+                        ReplyQuoteView(username: target.username, content: target.content, lineLimit: 3)
+                            .padding(.horizontal, 16).padding(.top, 10)
                     }
                     TextEditor(text: $text)
                         .font(Theme.font(15))
@@ -557,85 +557,72 @@ struct CommentCardView: View {
         comment.authorPuid.isEmpty || comment.desktopPage <= 0 ? nil : .userSpace(uid: comment.authorPuid)
     }
 
+    private let inset: CGFloat = 12
+    private let avatarSize: CGFloat = 34
+    private var bodyInset: CGFloat { inset + avatarSize + 10 }
+
     var body: some View {
-        HStack(alignment: .top, spacing: 10) {
+        let parsed = HTMLText.parseCached(comment.content)
+        VStack(alignment: .leading, spacing: 5) {
+            HStack(spacing: 5) {
+                userLink {
+                    Text(comment.username).font(Theme.font(13, weight: .semibold)).foregroundStyle(Theme.textPrimary)
+                }
+                if comment.isAuthor {
+                    Text("楼主").font(Theme.font(10)).foregroundStyle(.white)
+                        .padding(.horizontal, 4).padding(.vertical, 1)
+                        .background(Theme.red).clipShape(RoundedRectangle(cornerRadius: 3))
+                }
+                Spacer(minLength: 4)
+                likeButton
+            }
+            .padding(.leading, bodyInset).padding(.trailing, inset)
+
+            if !parsed.text.isEmpty || comment.quoteContent?.isEmpty == false {
+                replyText(parsed.text)
+                    .padding(.leading, bodyInset).padding(.trailing, inset)
+            }
+            ForEach(Array(parsed.images.enumerated()), id: \.offset) { _, url in
+                imageRow(url)
+            }
+
+            HStack(spacing: 0) {
+                Text(comment.time).font(Theme.font(11)).foregroundStyle(Theme.textTertiary)
+                if !comment.location.isEmpty {
+                    Text("  ·  \(comment.location)").font(Theme.font(11)).foregroundStyle(Theme.textTertiary)
+                }
+                Spacer()
+                if let onReply {
+                    Button(action: onReply) {
+                        Text("回复").font(Theme.font(11, weight: .bold)).foregroundStyle(Theme.textSecondary)
+                            .padding(.horizontal, 10).padding(.vertical, 4)
+                            .background(Theme.appBg).clipShape(Capsule())
+                    }
+                    .padding(.trailing, 6)
+                }
+                if comment.replyCount > 0 {
+                    if let onSubReplies {
+                        Button(action: onSubReplies) {
+                            Text("\(comment.replyCount) 回复 ›")
+                                .font(Theme.font(11, weight: .medium)).foregroundStyle(Theme.red)
+                        }
+                    } else {
+                        Text("\(comment.replyCount) 回复").font(Theme.font(11)).foregroundStyle(Theme.textSecondary)
+                    }
+                }
+            }
+            .padding(.leading, bodyInset).padding(.trailing, inset)
+        }
+        .overlay(alignment: .topLeading) {
             userLink {
                 AsyncImage(url: URL(string: comment.avatar)) { phase in
                     if case .success(let img) = phase { img.resizable().scaledToFill() } else { Theme.placeholder }
                 }
-                .frame(width: 34, height: 34).clipShape(Circle())
+                .frame(width: avatarSize, height: avatarSize).clipShape(Circle())
             }
-
-            VStack(alignment: .leading, spacing: 5) {
-                HStack(spacing: 5) {
-                    userLink {
-                        Text(comment.username).font(Theme.font(13, weight: .semibold)).foregroundStyle(Theme.textPrimary)
-                    }
-                    if comment.isAuthor {
-                        Text("楼主").font(Theme.font(10)).foregroundStyle(.white)
-                            .padding(.horizontal, 4).padding(.vertical, 1)
-                            .background(Theme.red).clipShape(RoundedRectangle(cornerRadius: 3))
-                    }
-                    Spacer(minLength: 4)
-                    likeButton
-                }
-
-                let parsed = HTMLText.parseCached(comment.content)
-                if !parsed.text.isEmpty || comment.quoteContent?.isEmpty == false {
-                    replyText(parsed.text)
-                }
-                ForEach(Array(parsed.images.enumerated()), id: \.offset) { _, url in
-                    // 图片先按地址里的原图尺寸留好位置：评论往回翻时会重建、图片重新加载，大小不变才不会把页面顶得跳。
-                    let box = Self.commentImageSize(url)
-                    HStack(spacing: 0) {
-                        AsyncImage(url: URL(string: url)) { phase in
-                            if case .success(let img) = phase { img.resizable().scaledToFit() }
-                            else { Color.clear }
-                        }
-                        .frame(width: box.width, height: box.height, alignment: .topLeading)
-                        .clipShape(RoundedRectangle(cornerRadius: 6))
-                        .contentShape(Rectangle())
-                        .onTapGesture { viewerImage = ViewerImage(url) }
-
-                        // 把同一行的剩余宽度交给楼中楼，和图片预览的点击区域分开。
-                        if let onSubReplies {
-                            Button(action: onSubReplies) {
-                                Color.clear.frame(height: box.height).contentShape(Rectangle())
-                            }
-                            .buttonStyle(.plain)
-                            .accessibilityLabel("查看这条评论的回复")
-                        }
-                    }
-                }
-
-                HStack(spacing: 0) {
-                    Text(comment.time).font(Theme.font(11)).foregroundStyle(Theme.textTertiary)
-                    if !comment.location.isEmpty {
-                        Text("  ·  \(comment.location)").font(Theme.font(11)).foregroundStyle(Theme.textTertiary)
-                    }
-                    Spacer()
-                    if let onReply {
-                        Button(action: onReply) {
-                            Text("回复").font(Theme.font(11, weight: .bold)).foregroundStyle(Theme.textSecondary)
-                                .padding(.horizontal, 10).padding(.vertical, 4)
-                                .background(Theme.appBg).clipShape(Capsule())
-                        }
-                        .padding(.trailing, 6)
-                    }
-                    if comment.replyCount > 0 {
-                        if let onSubReplies {
-                            Button(action: onSubReplies) {
-                                Text("\(comment.replyCount) 回复 ›")
-                                    .font(Theme.font(11, weight: .medium)).foregroundStyle(Theme.red)
-                            }
-                        } else {
-                            Text("\(comment.replyCount) 回复").font(Theme.font(11)).foregroundStyle(Theme.textSecondary)
-                        }
-                    }
-                }
-            }
+            .padding(.leading, inset)
         }
-        .padding(12)
+        .padding(.vertical, inset)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Theme.cardBg)
         .clipShape(RoundedRectangle(cornerRadius: 12))
@@ -643,18 +630,41 @@ struct CommentCardView: View {
         .fullScreenCover(item: $viewerImage) { ImageViewer(url: $0.url) }
     }
 
+    /// 整行横跨卡片，头像下方留白也能进入楼中楼。图片独占自己的点击区域。
+    private func imageRow(_ url: String) -> some View {
+        let box = Self.commentImageSize(url)
+        return HStack(spacing: 0) {
+            imageMargin.frame(width: bodyInset).accessibilityHidden(true)
+            AsyncImage(url: URL(string: url)) { phase in
+                if case .success(let img) = phase { img.resizable().scaledToFit() }
+                else { Color.clear }
+            }
+            .frame(width: box.width, height: box.height, alignment: .topLeading)
+            .clipShape(RoundedRectangle(cornerRadius: 6))
+            .contentShape(Rectangle())
+            .onTapGesture { viewerImage = ViewerImage(url) }
+            imageMargin
+        }
+        .frame(height: box.height)
+    }
+
+    @ViewBuilder private var imageMargin: some View {
+        if let onSubReplies {
+            Button(action: onSubReplies) {
+                Color.clear.contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("查看这条评论的回复")
+        } else {
+            Color.clear
+        }
+    }
+
     /// 引用和正文整行可点，图片旁的空白使用相同的楼中楼入口。
     @ViewBuilder private func replyText(_ text: String) -> some View {
         let content = VStack(alignment: .leading, spacing: 5) {
             if let quote = comment.quoteContent, !quote.isEmpty {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("@\(comment.quoteUsername ?? "")").font(Theme.font(12, weight: .medium)).foregroundStyle(Theme.red)
-                    Text(HTMLText.plain(quote)).font(Theme.commentFont(14)).foregroundStyle(Theme.textSecondary)
-                        .lineSpacing(Theme.commentScaled(3))
-                }
-                .padding(.horizontal, 10).padding(.vertical, 7)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Theme.appBg).clipShape(RoundedRectangle(cornerRadius: 8))
+                ReplyQuoteView(username: comment.quoteUsername, content: quote)
             }
 
             if !text.isEmpty {

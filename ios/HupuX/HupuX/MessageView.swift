@@ -94,6 +94,9 @@ struct MessageView: View {
                     Text("👍 \(item.lightNum)").font(Theme.font(12)).foregroundStyle(Theme.textTertiary)
                 }
             }
+            if let quote = item.quoteContent {
+                ReplyQuoteView(username: nil, content: quote)
+            }
             if !item.postContent.isEmpty {
                 Text(HTMLText.plain(item.postContent))
                     .font(Theme.font(14)).foregroundStyle(Theme.textPrimary)

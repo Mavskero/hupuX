@@ -540,7 +540,9 @@ class HupuScraper(private val client: HttpClient) {
             }.bodyAsText()
             val data = parseJsonObject(body).obj("data") ?: return out
             val replies = data.arr("replies") ?: return out
-            val page = replies.map { parseReplyDetail(it.obj) }
+            // 此接口的直接子回复通常只有 quote: null，父回复单独放在 data.post 中。
+            val parent = data.obj("post")?.let { ReplyQuote.fromReply(it, parentPid) }
+            val page = replies.map { parseReplyDetail(it.obj, parent) }
             out += page
             val last = page.lastOrNull()?.pid
             if ((data.int_("nextPage") ?: 0) == 0 || last.isNullOrEmpty() || last == maxPid) return out
@@ -550,9 +552,9 @@ class HupuScraper(private val client: HttpClient) {
     }
 
     /** bbs-reply-detail 里的一条回复（字段和 reply/list 不同：数字型 pid/lights/replies、lz、user.createDt）。 */
-    private fun parseReplyDetail(o: JsonObject): Comment {
+    private fun parseReplyDetail(o: JsonObject, parent: ReplyQuote?): Comment {
         val user = o.obj("user")
-        val quote = o.obj("quote")
+        val quote = o.replyQuote(parent)
         return Comment(
             pid = o.str("pid") ?: "",
             username = user?.str("username") ?: "",
@@ -564,9 +566,9 @@ class HupuScraper(private val client: HttpClient) {
             location = o.str("location") ?: "",
             isAuthor = o.bool_("lz") ?: false,
             authorPuid = user?.str("puid") ?: "",
-            quoteUsername = quote?.str("username") ?: quote?.obj("user")?.str("username"),
-            quoteContent = quote?.str("content"),
-            quotePid = quote?.str("pid")
+            quoteUsername = quote?.username,
+            quoteContent = quote?.content,
+            quotePid = quote?.pid
         )
     }
 
@@ -777,7 +779,7 @@ class HupuScraper(private val client: HttpClient) {
 
     private fun parseComment(o: JsonObject): Comment {
         val user = o.obj("user")
-        val quoteInfo = o.obj("quote_info")
+        val quote = o.replyQuote()
         return Comment(
             pid = o.str("pid") ?: "",
             username = user?.str("username") ?: "",
@@ -789,9 +791,9 @@ class HupuScraper(private val client: HttpClient) {
             location = o.str("location") ?: "",
             isAuthor = (o.int_("is_lz") ?: 0) == 1,
             authorPuid = user?.str("puid") ?: user?.str("uid") ?: "",
-            quoteUsername = quoteInfo?.str("username"),
-            quoteContent  = quoteInfo?.str("content"),
-            quotePid      = quoteInfo?.str("pid")
+            quoteUsername = quote?.username,
+            quoteContent  = quote?.content,
+            quotePid      = quote?.pid
         )
     }
 }

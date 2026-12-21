@@ -151,7 +151,8 @@ data class UserReply(
     val createTime: Long = 0,
     val threadTitle: String = "",
     val quoteContent: String? = null,
-    val quoteUsername: String? = null
+    val quoteUsername: String? = null,
+    val quoteImages: List<String> = emptyList()
 )
 
 data class UserReplyPage(

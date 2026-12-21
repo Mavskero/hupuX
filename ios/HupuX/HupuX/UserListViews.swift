@@ -76,6 +76,9 @@ struct UserReplyListView: View {
                                 .foregroundStyle(Theme.textTertiary)
                                 .lineLimit(1)
                         }
+                        if let quote = item.quoteContent {
+                            ReplyQuoteView(username: item.quoteUsername, content: quote, images: item.quoteImages)
+                        }
                         Text(HTMLText.plain(item.content))
                             .font(Theme.font(14))
                             .foregroundStyle(Theme.textPrimary)

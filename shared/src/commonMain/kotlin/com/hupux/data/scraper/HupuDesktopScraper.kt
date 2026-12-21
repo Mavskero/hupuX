@@ -7,7 +7,6 @@ import com.hupux.data.model.Comment
 import com.hupux.data.model.MessageItem
 import com.hupux.data.model.MessagePage
 import com.hupux.data.model.UserProfile
-import com.hupux.data.model.UserReply
 import com.hupux.data.model.UserReplyPage
 import com.hupux.data.model.UserRecommendPost
 import com.hupux.data.model.UserThread
@@ -84,7 +83,7 @@ class HupuDesktopScraper(
                 if (o.bool_("isHidden") == true || o.bool_("isDelete") == true) return@mapNotNull null
                 val author = o.obj("author")
                 val content = o.str("content") ?: ""
-                val (quoteUser, quoteContent) = parseQuoteFromJson(o)
+                val quote = o.replyQuote()
                 Comment(
                     pid           = o.str("pid") ?: return@mapNotNull null,
                     username      = author?.str("puname") ?: "",
@@ -96,8 +95,9 @@ class HupuDesktopScraper(
                     location      = o.str("location") ?: "",
                     isAuthor      = o.bool_("isStarter") ?: false,
                     authorPuid    = author?.str("puid") ?: "",
-                    quoteUsername = quoteUser,
-                    quoteContent  = quoteContent,
+                    quoteUsername = quote?.username,
+                    quoteContent  = quote?.content,
+                    quotePid      = quote?.pid,
                     desktopPage   = 1
                 )
             }
@@ -112,12 +112,12 @@ class HupuDesktopScraper(
     }
 
     /**
-     * 从页面 HTML 中提取引用信息，构建 pid → (quoteUser, quoteContent) 映射。
+     * 从页面 HTML 中提取引用信息，按当前回复 pid 补全旧页面缺失的引用。
      * 结构：<span id="PID"> → 紧接的 .post-reply-list-container
      *       → .quote-thread .seo-dom（引用 HTML）
      *       → [class*=quote-text] a（引用用户名）
      */
-    private fun buildQuoteMap(html: String): Map<String, Pair<String?, String?>> =
+    private fun buildQuoteMap(html: String): Map<String, ReplyQuote> =
         try {
             Ksoup.parse(html)
                 .select("span[id]")
@@ -131,27 +131,12 @@ class HupuDesktopScraper(
                     val quoteContent = quoteThread.selectFirst(".seo-dom")?.html()
                         ?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
                     val quoteUser = container.selectFirst("[class*=quote-text] a")?.text()
-                    pid to Pair(quoteUser, quoteContent)
+                    pid to ReplyQuote(quoteUser, quoteContent)
                 }
                 .toMap()
         } catch (_: Exception) {
             emptyMap()
         }
-
-    /**
-     * 从子回复 JSON 对象中提取引用信息（用于 fetchDesktopSubReplies）。
-     * 尝试 replyQuoteContent / replyQuoteUser 字段名（与页面 data-admininfo 保持一致）。
-     */
-    private fun parseQuoteFromJson(o: JsonObject): Pair<String?, String?> {
-        val qc = o.str("replyQuoteContent")?.takeIf { it.isNotBlank() }
-        if (qc != null) return Pair(o.str("replyQuoteUser"), qc)
-        val qi = o.obj("quoteInfo")
-        if (qi != null) {
-            val content = qi.str("content")?.takeIf { it.isNotBlank() }
-            if (content != null) return Pair(qi.str("puname") ?: qi.str("username"), content)
-        }
-        return Pair(null, null)
-    }
 
     /**
      * 从消息中心页面 window.$$data.redDot.schema_list 获取各类型未读消息数之和。
@@ -196,8 +181,8 @@ class HupuDesktopScraper(
         val topicId     = thread?.str("topicId") ?: ""
         val isRecommended = detail?.bool_("isRecommended") ?: false
 
-        // 从 HTML data-admininfo 属性提取引用信息
-        val quoteMap = buildQuoteMap(html)
+        // 以 JSON 中的 quote 为准，旧页面仍可从 HTML 查找引用。
+        val quoteMap by lazy { if ("quote-thread" in html) buildQuoteMap(html) else emptyMap() }
 
         val list = replies.arr("list") ?: EmptyJsonArray
         val comments = list.mapNotNull { el ->
@@ -206,7 +191,7 @@ class HupuDesktopScraper(
             val author = o.obj("author")
             val content = o.str("content") ?: ""
             val pid = o.str("pid") ?: return@mapNotNull null
-            val (quoteUser, quoteContent) = quoteMap[pid] ?: Pair(null, null)
+            val quote = o.replyQuote(if (o.obj("quote") == null) quoteMap[pid] else null)
             Comment(
                 pid           = pid,
                 username      = author?.str("puname") ?: "",
@@ -218,8 +203,9 @@ class HupuDesktopScraper(
                 location      = o.str("location") ?: "",
                 isAuthor      = o.bool_("isStarter") ?: false,
                 authorPuid    = author?.str("puid") ?: "",
-                quoteUsername = quoteUser,
-                quoteContent  = quoteContent,
+                quoteUsername = quote?.username,
+                quoteContent  = quote?.content,
+                quotePid      = quote?.pid,
                 desktopPage   = currentPage
             )
         }.distinctBy { it.pid }   // 虎扑 SSR 会把亮评重复列入 list，按 pid 去重避免重复 key
@@ -268,7 +254,7 @@ class HupuDesktopScraper(
         val root = parseJsonObject(body)
         check(root.int_("code") == 1) { root.str("msg") ?: "API error" }
         val d = root.obj("data") ?: return UserReplyPage(emptyList(), false, 0)
-        val items = d.arr("replyWithQuoteDtoList")?.map { parseReply(it.obj) } ?: emptyList()
+        val items = d.arr("replyWithQuoteDtoList")?.map { it.obj.toUserReply() } ?: emptyList()
         return UserReplyPage(
             replies  = items,
             hasMore  = d.bool_("nextPage") ?: false,
@@ -282,20 +268,6 @@ class HupuDesktopScraper(
         val root = parseJsonObject(body)
         check(root.int_("code") == 1) { root.str("msg") ?: "API error" }
         return root.obj("data")?.arr("content")?.map { parseRecommendPost(it.obj) } ?: emptyList()
-    }
-
-    private fun parseReply(o: JsonObject): UserReply {
-        val quote = o.obj("quoteInfo")
-        return UserReply(
-            pid          = o.long_("pid") ?: 0,
-            tid          = o.long_("tid") ?: 0,
-            content      = o.str("content") ?: "",
-            lightCount   = o.int_("lightCount") ?: 0,
-            createTime   = o.long_("createTime") ?: 0,
-            threadTitle  = o.str("threadTitle") ?: "",
-            quoteContent = quote?.str("content"),
-            quoteUsername= quote?.str("username")
-        )
     }
 
     private fun parseRecommendPost(o: JsonObject): UserRecommendPost = UserRecommendPost(
