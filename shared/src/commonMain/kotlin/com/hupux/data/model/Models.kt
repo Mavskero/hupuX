@@ -33,6 +33,12 @@ data class HomeRecommendBatch(
     val source: String = "mobile"
 )
 
+enum class SearchSort { GENERAL, LATEST, HOT }
+
+data class PostSearchHit(val post: Post, val excerpt: String)
+data class PostSearchPage(val hits: List<PostSearchHit>, val hasMore: Boolean)
+data class UserSearchPage(val users: List<UserProfile>, val hasMore: Boolean)
+
 data class ZoneCategory(
     val categoryId: Int,
     val name: String,

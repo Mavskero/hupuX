@@ -2,12 +2,15 @@ package com.hupux.data.scraper
 
 import com.fleeksoft.ksoup.Ksoup
 import com.hupux.data.model.*
+import com.hupux.data.ioDispatcher
 import com.hupux.data.nowMillis
 import io.ktor.client.HttpClient
 import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.client.statement.bodyAsText
-import io.ktor.http.encodeURLQueryComponent
+import io.ktor.http.encodeURLParameter
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 
@@ -38,6 +41,18 @@ private val NEXT_DATA_REGEX = Regex(
     """<script id="__NEXT_DATA__" type="application/json">(.*?)</script>""",
     RegexOption.DOT_MATCHES_ALL
 )
+
+internal fun formatRelativeTime(epochSeconds: Long): String {
+    if (epochSeconds <= 0L) return ""
+    val diff = (nowMillis() / 1000L) - epochSeconds
+    return when {
+        diff < 60L -> "刚刚"
+        diff < 3600L -> "${diff / 60L}分钟前"
+        diff < 86400L -> "${diff / 3600L}小时前"
+        diff < 86400L * 30L -> "${diff / 86400L}天前"
+        else -> ""
+    }
+}
 
 class HupuScraper(private val client: HttpClient) {
 
@@ -247,18 +262,6 @@ class HupuScraper(private val client: HttpClient) {
         return when {
             s.startsWith("https://") || s.startsWith("http://") -> s
             s.startsWith("//") -> "https:$s"
-            else -> ""
-        }
-    }
-
-    private fun formatRelativeTime(epochSeconds: Long): String {
-        if (epochSeconds <= 0L) return ""
-        val diff = (nowMillis() / 1000L) - epochSeconds
-        return when {
-            diff < 60L -> "刚刚"
-            diff < 3600L -> "${diff / 60L}分钟前"
-            diff < 86400L -> "${diff / 3600L}小时前"
-            diff < 86400L * 30L -> "${diff / 86400L}天前"
             else -> ""
         }
     }
@@ -636,25 +639,48 @@ class HupuScraper(private val client: HttpClient) {
         }
 
     @Throws(Exception::class)
-    suspend fun fetchSearch(query: String): List<Post> {
-        val encoded = query.encodeURLQueryComponent()
-        val html = fetch("$BASE_URL/search?kw=$encoded")
-        return try {
-            val pp = parseNextData(html)
-            val arr = pp.arr("res") ?: return emptyList()
-            arr.mapNotNull { el ->
-                val o = el.obj
-                val tid = o.str("tid") ?: return@mapNotNull null
-                Post(
-                    tid     = tid,
-                    title   = o.str("title") ?: "",
-                    url     = o.str("url") ?: "$BASE_URL/bbs/$tid.html",
-                    label   = o.str("label") ?: "",
-                    replies = o.str("replies")?.toIntOrNull() ?: o.int_("replies") ?: 0,
-                    type    = o.str("type") ?: ""
-                )
+    suspend fun fetchSearch(query: String): List<Post> =
+        searchPosts(query, 1, SearchSort.GENERAL).hits.map { it.post }
+
+    // 移动搜索页首屏只含热搜，结果由页面另行请求 search2。
+    @Throws(Exception::class)
+    suspend fun fetchHotSearches(): List<String> = withContext(ioDispatcher) {
+        val page = parseNextData(fetch("$BASE_URL/search"))
+        page.obj("hotInfo")?.arr("list").orEmpty().mapNotNull {
+            (it as? JsonObject)?.str("name")?.trim()?.takeIf(String::isNotEmpty)
+        }.distinct()
+    }
+
+    private suspend fun mobileSearch(query: String, type: String, page: Int): JsonObject {
+        val url = "$BASE_URL/api/v2/search2?keyword=${query.encodeURLParameter()}&puid=0&type=$type&topicId=0&page=$page"
+        return SearchParser.mobileResult(parseJsonObject(fetch(url)))
+    }
+
+    @Throws(Exception::class)
+    suspend fun searchUsers(query: String, page: Int): UserSearchPage = withContext(ioDispatcher) {
+        SearchParser.users(mobileSearch(query, "users", page))
+    }
+
+    @Throws(Exception::class)
+    suspend fun searchPosts(query: String, page: Int, sort: SearchSort): PostSearchPage = withContext(ioDispatcher) {
+        // search2 会忽略排序参数。最新、最热用论坛网页的服务端排序，综合搜索出错时也可用它兜底。
+        if (sort == SearchSort.GENERAL) {
+            try {
+                return@withContext SearchParser.posts(mobileSearch(query, "posts", page))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // 数据为空是有效结果，只有请求或解析失败才走网页。
             }
-        } catch (_: Exception) { emptyList() }
+        }
+        val order = when (sort) {
+            SearchSort.GENERAL -> "general"
+            SearchSort.LATEST -> "createtime"
+            SearchSort.HOT -> "reply"
+        }
+        val html = fetch("$BBS_URL/search?q=${query.encodeURLParameter()}&topicId=&sortby=$order&page=$page", DESKTOP_UA)
+        val json = DESKTOP_DATA_REGEX.find(html)?.groupValues?.get(1) ?: error("搜索页解析失败")
+        SearchParser.posts(parseJsonObject(json).obj("searchRes") ?: error("搜索结果缺失"))
     }
 
     /**

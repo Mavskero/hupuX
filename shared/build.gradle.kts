@@ -19,6 +19,9 @@ kotlin {
     }
 
     sourceSets {
+        commonTest.dependencies {
+            implementation(kotlin("test"))
+        }
         commonMain.dependencies {
             implementation(libs.ktor.client.core)
             implementation(libs.ksoup)

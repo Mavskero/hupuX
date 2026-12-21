@@ -10,6 +10,8 @@ import Shared
 
 struct PostRow: View {
     let post: Post
+    var searchTerm = ""
+    var excerpt = ""
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -126,13 +128,23 @@ struct PostRow: View {
         .background(Theme.appBg.opacity(0.75), in: RoundedRectangle(cornerRadius: 8))
     }
 
-    private func title(lines: Int) -> some View {
-        Text(post.title)
+    @ViewBuilder private func title(lines: Int) -> some View {
+        let headline = (searchTerm.isEmpty ? Text(post.title) : Text(searchHighlight(post.title, term: searchTerm)))
             .font(Theme.titleFont(15))
             .foregroundStyle(Theme.textPrimary)
             .lineSpacing(Theme.titleScaled(4))
             .lineLimit(lines)
             .multilineTextAlignment(.leading)
+        if excerpt.isEmpty {
+            headline
+        } else {
+            VStack(alignment: .leading, spacing: 6) {
+                headline
+                Text(searchHighlight(excerpt, term: searchTerm, context: true))
+                    .font(Theme.font(13)).foregroundStyle(Theme.textSecondary)
+                    .multilineTextAlignment(.leading).lineLimit(2)
+            }
+        }
     }
 
     // MARK: 统计行
