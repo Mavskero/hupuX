@@ -84,6 +84,13 @@ struct ZoneDetailView: View {
         TeamZoneService.target(for: topicId) != nil
     }
 
+    private var sportsLeague: SportsLeague? {
+        if let target = TeamZoneService.target(for: topicId) {
+            return SportsLeague(rawValue: target.league)
+        }
+        return SportsLeague.forZone(topicId, name: resolvedName)
+    }
+
     private var availableTabs: [TeamZoneTab] {
         var tabs: [TeamZoneTab] = [.forum, .news, .schedule, .players, .stats]
         guard let entry = teamEntry else {
@@ -153,6 +160,11 @@ struct ZoneDetailView: View {
                                 .padding(.vertical, 24)
                         }
                         TeamZoneTabBar(tabs: availableTabs, selected: $activeTab)
+                            .splitColumnWidth(inset: 14)
+                    }
+
+                    if activeTab == .forum, let league = sportsLeague {
+                        ZoneLeagueLinks(league: league)
                             .splitColumnWidth(inset: 14)
                     }
 

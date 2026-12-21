@@ -111,7 +111,7 @@ nonisolated enum HomeChannel: String, CaseIterable, Identifiable, Codable, Hasha
     /// 是否有该频道专属的顶部比分卡片（绝不跨联赛混放）。
     var hasLeagueMatches: Bool {
         switch self {
-        case .nba, .fifa, .lol, .cba, .kog, .epl, .chlg: true
+        case .nba, .fifa, .lol, .cba, .kog, .epl, .chlg, .val: true
         default: false
         }
     }
@@ -126,8 +126,15 @@ nonisolated enum HomeChannel: String, CaseIterable, Identifiable, Codable, Hasha
         case .chlg: .ucl
         case .lol:  .lol
         case .kog:  .kog
+        case .val:  .val
+        case .pubg: .pubg
         default:    nil
         }
+    }
+
+    var sportsLeague: SportsLeague? {
+        if self == .csl { return .csl }
+        return primaryMatchTag.flatMap { SportsLeague(rawValue: $0.businessId) }
     }
 
     /// 不可关闭的核心频道（保证默认 NBA / 推荐 / 热榜始终可用）。
@@ -563,6 +570,8 @@ actor HomeFeedService {
             return await fetchEsportsBundle(tags: [.lol, .lpl, .lck], primaryTag: .lol)
         case .kog:
             return await fetchEsportsBundle(tags: [.kog], primaryTag: .kog)
+        case .val:
+            return await fetchEsportsBundle(tags: [.val], primaryTag: .val)
         default:
             return .empty
         }

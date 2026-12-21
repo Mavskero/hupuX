@@ -14,7 +14,10 @@ struct PostRoute: Hashable {
 }
 struct ZoneRoute: Hashable { let topicId: Int32; let name: String }
 struct TopicRoute: Hashable { let tagId: Int64; let name: String }
-struct HomeScheduleRoute: Hashable { let tag: MatchTag; let title: String }
+struct HomeScheduleRoute: Hashable {
+    let league: SportsLeague
+    var section: LeagueSection = .schedule
+}
 struct LeagueStatsRoute: Hashable { let league: String; let title: String }
 struct SettingsRoute: Hashable {}
 
@@ -147,8 +150,7 @@ struct AppRouteView: View {
             TopicDetailView(tagId: r.tagId, name: r.name)
                 .id(r.tagId)
         case .homeSchedule(let r):
-            HomeLeagueScheduleView(tag: r.tag, title: r.title)
-                .id(r.tag.businessId)
+            HomeLeagueScheduleView(route: r).id(r)
         case .leagueStats(let r):
             LeagueStatsView(league: r.league, title: r.title)
                 .id(r.league)
@@ -188,7 +190,7 @@ extension View {
             .navigationDestination(for: PostRoute.self) { AppRouteView(route: .post($0)).listColumnInsets() }
             .navigationDestination(for: ZoneRoute.self) { ZoneDetailView(topicId: $0.topicId, name: $0.name).id($0.topicId).listColumnInsets() }
             .navigationDestination(for: TopicRoute.self) { TopicDetailView(tagId: $0.tagId, name: $0.name).id($0.tagId).listColumnInsets() }
-            .navigationDestination(for: HomeScheduleRoute.self) { HomeLeagueScheduleView(tag: $0.tag, title: $0.title).id($0.tag.businessId).listColumnInsets() }
+            .navigationDestination(for: HomeScheduleRoute.self) { HomeLeagueScheduleView(route: $0).id($0).listColumnInsets() }
             .navigationDestination(for: LeagueStatsRoute.self) { LeagueStatsView(league: $0.league, title: $0.title).id($0.league).listColumnInsets() }
             .navigationDestination(for: SettingsRoute.self) { _ in SettingsView().listColumnInsets() }
             .navigationDestination(for: SubRepliesRoute.self) { SubRepliesView(route: $0).listColumnInsets() }

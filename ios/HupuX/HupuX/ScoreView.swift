@@ -2,7 +2,7 @@
 //  ScoreView.swift
 //  HupuX
 //
-//  评分：赛程（12 个分区，进来定位到今天）→ 整场评分榜 → 单个条目（五星打分 / 评论 / 回复 / 点亮）。
+//  评分：赛程与赛事榜单→ 整场评分榜 → 单个条目（五星打分 / 评论 / 回复 / 点亮）。
 //  对齐安卓 ScoreScreen / ScoreDetailScreen / ScoreItemScreen，数据走 matchScraper。
 //
 
@@ -19,16 +19,12 @@ enum ScoreRoute: Hashable {
 
 struct ScoreView: View {
     @Environment(AppRouter.self) private var router
-    @Environment(\.isSplitDetailOpen) private var isSplitDetailOpen
     @State private var tabSettings = ScoreTabSettings.shared
-    @State private var tag: MatchTag = ScoreTabSettings.shared.visibleTags.first ?? .nba
-    @State private var schedulePosition: String?
-    @State private var cache: [MatchTag: MatchSchedule] = [:]   // 切 tab 不重复联网
-    @State private var loading = false
-    @State private var errorText: String?
+    @State private var tag: SportsLeague = ScoreTabSettings.shared.visibleTags.first ?? .nba
+    @State private var section: LeagueSection = .schedule
+    @State private var choices = LeagueChoices()
 
-    private var schedule: MatchSchedule? { cache[tag] }
-    private var visibleTags: [MatchTag] { tabSettings.visibleTags }
+    private var visibleTags: [SportsLeague] { tabSettings.visibleTags }
 
     var body: some View {
         AdaptiveTab(tab: .score, prompt: "选择一场比赛", symbol: "star") { layout in
@@ -46,13 +42,13 @@ struct ScoreView: View {
                 }
                 .splitColumnWidth()
                 if layout == .compact { tagBar }
-                content(columns: layout.cardColumns(detailOpen: detailOpen, inset: 0))
+                LeagueContent(league: tag, section: $section, choices: choices)
             }
             .background(Theme.appBg)
         } sidebar: { expanded in
             ForEach(visibleTags, id: \.self) { section in
                 SidebarRow(title: section.label, expanded: expanded, selected: section == tag) {
-                    select(section)
+                    tag = section
                 } iconView: {
                     ScoreTagIcon(tag: section)
                 }
@@ -68,14 +64,13 @@ struct ScoreView: View {
         }
         .onChange(of: visibleTags) { _, updated in
             if !updated.contains(tag), let first = updated.first {
-                select(first)
+                tag = first
             }
         }
         .task {
             if !visibleTags.contains(tag), let first = visibleTags.first {
                 tag = first
             }
-            if schedule == nil { await load(tag) }
         }
     }
 
@@ -83,27 +78,49 @@ struct ScoreView: View {
     private var tagBar: some View {
         VStack(spacing: 0) {
             Color.clear.frame(height: 1)
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 0) {
-                    ForEach(visibleTags, id: \.self) { t in
-                        let sel = t == tag
-                        VStack(spacing: 5) {
-                            HStack(spacing: 4) {
-                                ScoreTagIcon(tag: t, size: 13)
-                                Text(t.label)
-                                    .font(Theme.font(15, weight: sel ? .bold : .regular))
+            HStack(spacing: 0) {
+                ScrollViewReader { proxy in
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 0) {
+                            ForEach(visibleTags, id: \.self) { t in
+                                let sel = t == tag
+                                VStack(spacing: 5) {
+                                    HStack(spacing: 4) {
+                                        ScoreTagIcon(tag: t, size: 13)
+                                        Text(t.label)
+                                            .font(Theme.font(15, weight: sel ? .bold : .regular))
+                                    }
+                                    .foregroundStyle(sel ? Theme.red : Theme.textSecondary)
+                                    Capsule().fill(sel ? Theme.red : .clear).frame(width: 20, height: 3)
+                                }
+                                .padding(.horizontal, 12).padding(.vertical, 8)
+                                .contentShape(Rectangle())
+                                .onTapGesture { tag = t }
+                                .id(t)
                             }
-                            .foregroundStyle(sel ? Theme.red : Theme.textSecondary)
-                            Capsule().fill(sel ? Theme.red : .clear).frame(width: 20, height: 3)
                         }
-                        .padding(.horizontal, 12).padding(.vertical, 8)
-                        .contentShape(Rectangle())
-                        .onTapGesture { select(t) }
+                        .padding(.horizontal, 8)
                     }
+                    .onChange(of: tag, initial: true) { _, value in proxy.scrollTo(value, anchor: .center) }
                 }
-                .padding(.horizontal, 8)
+                Divider().frame(height: 18)
+                Menu {
+                    ForEach(["篮球", "足球", "电竞", "网球", "橄榄球", "棒球"], id: \.self) { category in
+                        let choices = visibleTags.filter { $0.sportCategory == category }
+                        if !choices.isEmpty {
+                            Menu(category) {
+                                ForEach(choices) { league in
+                                    Button(league.label) { tag = league }
+                                }
+                            }
+                        }
+                    }
+                } label: {
+                    Image(systemName: "chevron.down").font(.system(size: 14, weight: .bold))
+                        .foregroundStyle(Theme.textPrimary).frame(width: 40, height: 44)
+                }
+                .accessibilityLabel("选择赛事")
             }
-            .contentMargins(.vertical, 0, for: .scrollContent)
             .frame(height: 44)
             .clipped()
         }
@@ -111,25 +128,78 @@ struct ScoreView: View {
         .overlay(alignment: .bottom) { Divider() }
     }
 
-    @ViewBuilder private func content(columns: [GridItem]) -> some View {
+}
+
+@MainActor
+enum HupuScheduleStore {
+    private static var cache: [MatchTag: (Date, MatchSchedule)] = [:]
+
+    static func get(_ tag: MatchTag, refresh: Bool) async throws -> MatchSchedule {
+        if !refresh, let (stamp, data) = cache[tag], Date().timeIntervalSince(stamp) < 90 {
+            return data
+        }
+        let schedule = try await Deps.shared.matchScraper.fetchSchedule(tag: tag)
+        try Task.checkCancellation()
+        if !schedule.days.isEmpty { cache[tag] = (.now, schedule) }
+        return schedule
+    }
+}
+
+struct HupuScheduleView: View {
+    let tag: MatchTag
+    let choices: LeagueChoices
+    @State private var schedule: MatchSchedule?
+    @State private var schedulePosition: String?
+    @State private var pendingDay: String?
+    @State private var loading = true
+    @State private var errorText: String?
+
+    var body: some View {
+        content.task { if schedule == nil { await load() } }
+    }
+
+    @ViewBuilder private var content: some View {
         if let schedule {
             if schedule.days.isEmpty {
-                placeholder("暂无赛程")
+                LeagueEmptyState(message: "暂无赛程") { await load(refresh: true) }
             } else {
-                scheduleList(schedule, columns: columns)
+                VStack(spacing: 0) {
+                    dateControl(schedule).splitColumnWidth()
+                    scheduleList(schedule)
+                }
             }
         } else if loading {
             ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
             VStack(spacing: 12) {
                 Text(errorText ?? "加载失败").font(Theme.font(14)).foregroundStyle(Theme.red)
-                Button("重试") { Task { await load(tag) } }.foregroundStyle(Theme.red)
+                Button("重试") { Task { await load(refresh: true) } }.foregroundStyle(Theme.red)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
 
-    private func scheduleList(_ schedule: MatchSchedule, columns: [GridItem]) -> some View {
+    private func dateControl(_ schedule: MatchSchedule) -> some View {
+        let days = schedule.days
+        let index = days.firstIndex { day in
+            day.date == schedulePosition || day.matches.contains { "match-" + $0.matchId == schedulePosition }
+        } ?? 0
+        let hasToday = MatchDayPick.todayIndex(days) != nil
+        return LeaguePageControl(
+            titles: days.map { $0.label.isEmpty ? $0.date : $0.label }, index: index,
+            resetTitle: hasToday ? "今天" : "最近", reset: {
+                choices.days[tag.businessId] = nil
+                schedulePosition = anchorDay(schedule)
+            },
+            select: {
+                let day = days[$0].date
+                choices.days[tag.businessId] = day
+                schedulePosition = day
+            }
+        )
+    }
+
+    private func scheduleList(_ schedule: MatchSchedule) -> some View {
         ScrollView {
             // 日期标题各占一整行，比赛卡片在它下面排两列（打开比赛时排成一列，见 SplitCardGrid）。
             SplitCardGrid(
@@ -162,7 +232,15 @@ struct ScoreView: View {
             .splitCardScrollContent()
         }
         .scrollPosition(id: $schedulePosition, anchor: .top)
-        .hupuRefreshable { await load(tag) }
+        // 先等懒加载列表取得实际可视尺寸。首帧用预估卡片高度定位，长赛程会偏移数场。
+        .onScrollGeometryChange(for: Bool.self) { geometry in
+            geometry.contentSize.height > 0 && geometry.containerSize.height > 0
+        } action: { _, ready in
+            guard ready, let day = pendingDay else { return }
+            pendingDay = nil
+            schedulePosition = day
+        }
+        .hupuRefreshable { await load(refresh: true) }
         .id(tag)
     }
 
@@ -187,28 +265,24 @@ struct ScoreView: View {
            let d = s.days.first(where: { $0.matches.contains { $0.matchId == s.anchorMatchId } }) {
             return d.date
         }
-        return s.days.first(where: { $0.isToday })?.date
+        return s.days.first(where: { $0.date >= MatchDayPick.todayString() })?.date ?? s.days.last?.date
     }
 
-    private func select(_ t: MatchTag) {
-        guard t != tag else { return }
-        tag = t
-        errorText = nil
-        schedulePosition = cache[t].flatMap(anchorDay)
-        if cache[t] == nil { Task { await load(t) } }
-    }
-
-    private func load(_ t: MatchTag) async {
+    private func load(refresh: Bool = false) async {
         loading = true
         errorText = nil
+        defer { loading = false }
         do {
-            let schedule = try await Deps.shared.matchScraper.fetchSchedule(tag: t)
-            cache[t] = schedule
-            if t == tag, schedulePosition == nil { schedulePosition = anchorDay(schedule) }
+            let fresh = try await HupuScheduleStore.get(tag, refresh: refresh)
+            try Task.checkCancellation()
+            schedule = fresh
+            if schedulePosition == nil {
+                let saved = choices.days[tag.businessId]
+                pendingDay = fresh.days.first(where: { $0.date == saved })?.date ?? anchorDay(fresh)
+            }
         } catch {
-            if t == tag { errorText = error.localizedDescription }
+            if !Task.isCancelled { errorText = error.localizedDescription }
         }
-        if t == tag { loading = false }
     }
 }
 
@@ -243,15 +317,16 @@ private struct MatchCard: View {
                         )
                     }
                 } else {
-                    Text(match.isFinished ? match.statusDesc
-                         : Self.timeFmt.string(from: Date(timeIntervalSince1970: Double(match.startTimeMillis) / 1000)))
+                    let time = match.startTimeMillis > 0
+                        ? Self.timeFmt.string(from: Date(timeIntervalSince1970: Double(match.startTimeMillis) / 1000)) : "时间待定"
+                    Text(match.isFinished ? "\(time)  \(match.statusDesc)" : time)
                         .font(Theme.font(12, weight: .medium))
                         .foregroundStyle(match.isFinished ? Theme.textTertiary : Theme.red)
                 }
             }
             .padding(.bottom, 10)
 
-            ForEach(Array(match.sides.enumerated()), id: \.offset) { _, side in
+            ForEach(Array(match.sides.filter { !$0.name.isEmpty }.enumerated()), id: \.offset) { _, side in
                 let isWinner = match.isFinished && match.sides.count == 2 && Int(side.score) != nil && Int(side.score) == maxScore
                 HStack(spacing: 10) {
                     logo(side.logo, size: 24)

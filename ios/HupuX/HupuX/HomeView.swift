@@ -585,9 +585,7 @@ struct HomeView: View {
                             columns: columns,
                             isWideUnsplit: isWideUnsplit,
                             store: store,
-                            onOpenSchedule: { tag, title in
-                                router.show(HomeScheduleRoute(tag: tag, title: title), on: .home)
-                            },
+                            onOpenSchedule: { router.show($0, on: .home) },
                             onOpenStats: { league, title in
                                 router.show(LeagueStatsRoute(league: league, title: title), on: .home)
                             },
@@ -734,7 +732,7 @@ private struct HomeChannelPage: View {
     let columns: [GridItem]
     let isWideUnsplit: Bool
     let store: HomeChannelStore
-    let onOpenSchedule: (MatchTag, String) -> Void
+    let onOpenSchedule: (HomeScheduleRoute) -> Void
     let onOpenStats: (String, String) -> Void
     let onOpenZone: (Int32, String) -> Void
     let onPickFavoriteTeam: (String) -> Void
@@ -764,13 +762,13 @@ private struct HomeChannelPage: View {
     private var newsChannelPage: some View {
         let state = store.newsFeeds[channel] ?? HomeChannelStore.NewsFeedState()
         let matchBundle = store.matchBundles[channel] ?? .empty
-        let hasShortcuts = channel == .nba || channel == .cba || channel == .fifa || channel == .lol
+        let hasShortcuts = channel.sportsLeague != nil
 
-        if (state.loading || !state.loadedOnce) && state.items.isEmpty && matchBundle.featured.isEmpty {
+        if (state.loading || !state.loadedOnce) && state.items.isEmpty && matchBundle.featured.isEmpty && !hasShortcuts {
             ProgressView("加载\(channel.title)中…")
                 .font(Theme.font(13))
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-        } else if let err = state.errorText, state.items.isEmpty && matchBundle.featured.isEmpty {
+        } else if let err = state.errorText, state.items.isEmpty && matchBundle.featured.isEmpty && !hasShortcuts {
             VStack(spacing: 12) {
                 Text("加载失败")
                     .font(Theme.font(16, weight: .semibold))
@@ -829,6 +827,9 @@ private struct HomeChannelPage: View {
                             ProgressView()
                                 .frame(maxWidth: .infinity)
                                 .padding(.vertical, 36)
+                        } else if state.items.isEmpty, state.errorText != nil {
+                            Button("资讯加载失败，点击重试") { Task { await store.refresh(channel) } }
+                                .foregroundStyle(Theme.red).padding()
                         } else if isWideUnsplit {
                             SplitCardGrid(
                                 items: state.items,

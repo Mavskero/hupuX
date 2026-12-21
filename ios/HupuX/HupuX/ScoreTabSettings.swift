@@ -2,11 +2,10 @@
 //  ScoreTabSettings.swift
 //  HupuX
 //
-//  评分页侧栏分区配置（显隐与排序持久化到 UserDefaults）+ 14 个赛事分区专属矢量图标。
+//  评分页侧栏分区配置（显隐与排序持久化到 UserDefaults）+ 赛事分区专属矢量图标。
 //
 
 import SwiftUI
-import Shared
 
 // MARK: - 评分侧栏自定义配置
 
@@ -37,31 +36,32 @@ final class ScoreTabSettings {
 
         if let savedVisible = defaults.stringArray(forKey: Self.visibleKey) {
             let filtered = Set(savedVisible.filter { validSet.contains($0) })
-            self.visibleIds = filtered.isEmpty ? Set(defaultsList) : filtered
+            // 升级后只补入本次新增的赛事，保留用户已隐藏的分区。
+            self.visibleIds = filtered.isEmpty ? validSet : filtered.union(validSet.subtracting(savedOrder))
         } else {
             self.visibleIds = Set(defaultsList)
         }
     }
 
     private static var defaultIds: [String] {
-        MatchTag.entries.map(\.businessId)
+        SportsLeague.allCases.map(\.businessId)
     }
 
-    private static var tagById: [String: MatchTag] {
-        Dictionary(uniqueKeysWithValues: MatchTag.entries.map { ($0.businessId, $0) })
+    private static var tagById: [String: SportsLeague] {
+        Dictionary(uniqueKeysWithValues: SportsLeague.allCases.map { ($0.businessId, $0) })
     }
 
     /// 设置页展示用的完整有序分区列表。
-    var allOrderedTags: [MatchTag] {
+    var allOrderedTags: [SportsLeague] {
         let map = Self.tagById
         return orderedIds.compactMap { map[$0] }
     }
 
     /// 评分页侧栏与外屏顶栏实际展示的分区列表（至少返回 1 项）。
-    var visibleTags: [MatchTag] {
+    var visibleTags: [SportsLeague] {
         let map = Self.tagById
         let list = orderedIds.filter { visibleIds.contains($0) }.compactMap { map[$0] }
-        return list.isEmpty ? Array(MatchTag.entries.prefix(1)) : list
+        return list.isEmpty ? Array(SportsLeague.allCases.prefix(1)) : list
     }
 
     /// 是否有别于默认配置（顺序或显隐任一变化）。
@@ -69,15 +69,15 @@ final class ScoreTabSettings {
         orderedIds != Self.defaultIds || visibleIds.count != Self.defaultIds.count
     }
 
-    func isEnabled(_ tag: MatchTag) -> Bool {
+    func isEnabled(_ tag: SportsLeague) -> Bool {
         visibleIds.contains(tag.businessId)
     }
 
-    func canDisable(_ tag: MatchTag) -> Bool {
+    func canDisable(_ tag: SportsLeague) -> Bool {
         !isEnabled(tag) || visibleIds.count > 1
     }
 
-    func setEnabled(_ tag: MatchTag, enabled: Bool) {
+    func setEnabled(_ tag: SportsLeague, enabled: Bool) {
         if enabled {
             visibleIds.insert(tag.businessId)
         } else {
@@ -87,27 +87,27 @@ final class ScoreTabSettings {
         persist()
     }
 
-    func toggle(_ tag: MatchTag) {
+    func toggle(_ tag: SportsLeague) {
         setEnabled(tag, enabled: !isEnabled(tag))
     }
 
-    func canMoveUp(_ tag: MatchTag) -> Bool {
+    func canMoveUp(_ tag: SportsLeague) -> Bool {
         guard let idx = orderedIds.firstIndex(of: tag.businessId) else { return false }
         return idx > 0
     }
 
-    func canMoveDown(_ tag: MatchTag) -> Bool {
+    func canMoveDown(_ tag: SportsLeague) -> Bool {
         guard let idx = orderedIds.firstIndex(of: tag.businessId) else { return false }
         return idx < orderedIds.count - 1
     }
 
-    func moveUp(_ tag: MatchTag) {
+    func moveUp(_ tag: SportsLeague) {
         guard let idx = orderedIds.firstIndex(of: tag.businessId), idx > 0 else { return }
         orderedIds.swapAt(idx, idx - 1)
         persist()
     }
 
-    func moveDown(_ tag: MatchTag) {
+    func moveDown(_ tag: SportsLeague) {
         guard let idx = orderedIds.firstIndex(of: tag.businessId), idx < orderedIds.count - 1 else { return }
         orderedIds.swapAt(idx, idx + 1)
         persist()
@@ -126,20 +126,9 @@ final class ScoreTabSettings {
     }
 }
 
-// MARK: - 14 个赛事分区专属视觉元数据
+// MARK: - 赛事分区专属视觉元数据
 
-extension MatchTag {
-    /// 赛事类别文案（供设置页分组提示）。
-    var sportCategory: String {
-        switch self {
-        case .nba, .cba, .wnba, .cuba: return "篮球"
-        case .epl, .ucl, .worldCup, .asiaCup: return "足球"
-        case .lol, .lpl, .lck, .kog, .pubg: return "电竞"
-        case .tennis: return "网球"
-        default: return "赛事"
-        }
-    }
-
+extension SportsLeague {
     /// 赛事专属强调色（用于设置页徽标底色）。
     var accentColor: Color {
         switch self {
@@ -164,11 +153,11 @@ extension MatchTag {
 
 // MARK: - 赛事分区专属图标视图
 
-/// 14 个赛事分区各自独立的矢量图标：
+/// 赛事分区各自独立的矢量图标：
 /// - 侧栏内继承白色前景，清晰区分所有联赛；
 /// - 设置页可配合 `ScoreTagBadge` 渲染彩色圆角徽标。
 struct ScoreTagIcon: View {
-    let tag: MatchTag
+    let tag: SportsLeague
     var size: CGFloat = 18
 
     var body: some View {
@@ -211,8 +200,11 @@ struct ScoreTagIcon: View {
             case .cuba:
                 Image(systemName: "graduationcap.fill")
                     .font(.system(size: size - 1, weight: .semibold))
+            case .cs2, .nfl, .mlb:
+                Image(systemName: tag == .nfl ? "football.fill" : tag == .mlb ? "baseball.fill" : "scope")
+                    .font(.system(size: size - 1, weight: .semibold))
             default:
-                Image(systemName: "sportscourt")
+                Image(systemName: tag == .val ? "target" : tag.sportCategory == "篮球" ? "basketball" : "soccerball")
                     .font(.system(size: size - 1, weight: .semibold))
             }
         }
@@ -222,7 +214,7 @@ struct ScoreTagIcon: View {
 
 /// 设置页列表使用的彩色圆角徽标。
 struct ScoreTagBadge: View {
-    let tag: MatchTag
+    let tag: SportsLeague
     var enabled: Bool = true
 
     var body: some View {

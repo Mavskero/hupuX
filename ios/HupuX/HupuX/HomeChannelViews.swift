@@ -107,7 +107,7 @@ struct HomeChannelBar: View {
 struct HomeMatchCardSection: View {
     let channel: HomeChannel
     let bundle: HomeChannelMatchBundle
-    let onOpenSchedule: (MatchTag, String) -> Void
+    let onOpenSchedule: (HomeScheduleRoute) -> Void
 
     var body: some View {
         if !bundle.featured.isEmpty {
@@ -126,12 +126,12 @@ struct HomeMatchCardSection: View {
                     }
                 }
 
-                if let scheduleTag = bundle.scheduleTag {
+                if let scheduleTag = bundle.scheduleTag, let league = SportsLeague(rawValue: scheduleTag.businessId) {
                     Divider()
                         .opacity(0.45)
                         .padding(.horizontal, 16)
                     Button {
-                        onOpenSchedule(scheduleTag, "\(channel.title) 赛程")
+                        onOpenSchedule(HomeScheduleRoute(league: league))
                     } label: {
                         HStack(spacing: 5) {
                             Image(systemName: "flame.fill")
@@ -353,123 +353,48 @@ struct HomeTeamLogo: View {
 struct HomeShortcutRow: View {
     let channel: HomeChannel
     @State private var favoriteStore = FavoriteTeamStore.shared
-    let onOpenSchedule: (MatchTag, String) -> Void
+    let onOpenSchedule: (HomeScheduleRoute) -> Void
     let onOpenStats: (String, String) -> Void
     let onOpenZone: (Int32, String) -> Void
     let onPickFavoriteTeam: (String) -> Void
 
     var body: some View {
-        switch channel {
-        case .nba:
+        if let league = channel.sportsLeague {
             HStack(spacing: 0) {
-                shortcutButton(
-                    title: "赛程",
-                    icon: "trophy.fill",
-                    tint: Color(hex: 0xF06A2E)
-                ) {
-                    onOpenSchedule(.nba, "NBA 赛程")
+                let first: SportsLeague = channel == .lol ? .lpl : league
+                let title = channel == .fifa || channel == .lol ? first.label + "赛程" : "赛程"
+                shortcutButton(title: title, icon: "calendar", tint: Color(hex: 0xF06A2E)) {
+                    onOpenSchedule(HomeScheduleRoute(league: first))
                 }
-
-                favoriteTeamButton(league: "nba")
-
-                shortcutButton(
-                    title: "数据",
-                    icon: "chart.bar.fill",
-                    tint: Color(hex: 0x16B4C8)
-                ) {
-                    onOpenStats("nba", "NBA 数据")
+                if channel == .fifa || channel == .lol {
+                    let second: SportsLeague = channel == .fifa ? .ucl : .lck
+                    shortcutButton(title: second.label + "赛程", icon: "flag.checkered", tint: Color(hex: 0x1B59C8)) {
+                        onOpenSchedule(HomeScheduleRoute(league: second))
+                    }
+                }
+                shortcutButton(title: first.tableTitle, icon: "trophy.fill", tint: Theme.red) {
+                    onOpenSchedule(HomeScheduleRoute(league: first, section: .standings))
+                }
+                switch channel {
+                case .nba, .cba:
+                    favoriteTeamButton(league: league.id)
+                    shortcutButton(title: "数据", icon: "chart.bar.fill", tint: Color(hex: 0x16B4C8)) {
+                        onOpenStats(league.id, league.label + " 数据")
+                    }
+                case .fifa:
+                    shortcutButton(title: "足球话题", icon: "bubble.left.and.bubble.right.fill", tint: Color(hex: 0x16B4C8)) {
+                        onOpenZone(184, "足球话题区")
+                    }
+                case .lol:
+                    shortcutButton(title: "LOL 专区", icon: "gamecontroller.fill", tint: Color(hex: 0x16B4C8)) {
+                        onOpenZone(85, "英雄联盟")
+                    }
+                default: EmptyView()
                 }
             }
             .padding(.vertical, 12)
-            .padding(.horizontal, 12)
+            .padding(.horizontal, 10)
             .background(Theme.cardBg)
-
-        case .cba:
-            HStack(spacing: 0) {
-                shortcutButton(
-                    title: "赛程",
-                    icon: "trophy.fill",
-                    tint: Color(hex: 0xF06A2E)
-                ) {
-                    onOpenSchedule(.cba, "CBA 赛程")
-                }
-
-                favoriteTeamButton(league: "cba")
-
-                shortcutButton(
-                    title: "数据",
-                    icon: "chart.bar.fill",
-                    tint: Color(hex: 0x16B4C8)
-                ) {
-                    onOpenStats("cba", "CBA 数据")
-                }
-            }
-            .padding(.vertical, 12)
-            .padding(.horizontal, 12)
-            .background(Theme.cardBg)
-
-        case .fifa:
-            HStack(spacing: 0) {
-                shortcutButton(
-                    title: "英超赛程",
-                    icon: "soccerball",
-                    tint: Color(hex: 0x3D195B)
-                ) {
-                    onOpenSchedule(.epl, "英超赛程")
-                }
-
-                shortcutButton(
-                    title: "欧冠赛程",
-                    icon: "star.circle.fill",
-                    tint: Color(hex: 0x1B59C8)
-                ) {
-                    onOpenSchedule(.ucl, "欧冠赛程")
-                }
-
-                shortcutButton(
-                    title: "足球话题",
-                    icon: "bubble.left.and.bubble.right.fill",
-                    tint: Color(hex: 0x16B4C8)
-                ) {
-                    onOpenZone(184, "足球话题区")
-                }
-            }
-            .padding(.vertical, 12)
-            .padding(.horizontal, 12)
-            .background(Theme.cardBg)
-
-        case .lol:
-            HStack(spacing: 0) {
-                shortcutButton(
-                    title: "LPL 赛程",
-                    icon: "trophy.fill",
-                    tint: Color(hex: 0xE63946)
-                ) {
-                    onOpenSchedule(.lpl, "LPL 赛程")
-                }
-
-                shortcutButton(
-                    title: "LCK 赛程",
-                    icon: "flag.checkered",
-                    tint: Color(hex: 0x2A9DF4)
-                ) {
-                    onOpenSchedule(.lck, "LCK 赛程")
-                }
-
-                shortcutButton(
-                    title: "LOL 专区",
-                    icon: "gamecontroller.fill",
-                    tint: Color(hex: 0x16B4C8)
-                ) {
-                    onOpenZone(85, "英雄联盟")
-                }
-            }
-            .padding(.vertical, 12)
-            .padding(.horizontal, 12)
-            .background(Theme.cardBg)
-
-        default:
-            EmptyView()
         }
     }
 
@@ -663,107 +588,6 @@ struct HomeNewsRow: View {
     }
 }
 
-// MARK: - 联赛完整赛程页（从「赛程」或「查看近期N场热门比赛」进入）
-
-struct HomeLeagueScheduleView: View {
-    let tag: MatchTag
-    let title: String
-
-    @State private var schedule: MatchSchedule?
-    @State private var loading = true
-    @State private var errorText: String?
-    @State private var scrollPos: String?
-
-    var body: some View {
-        Group {
-            if let schedule {
-                if schedule.days.isEmpty {
-                    Text("暂无赛程")
-                        .font(Theme.font(14))
-                        .foregroundStyle(Theme.textTertiary)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                } else {
-                    ScrollView {
-                        LazyVStack(alignment: .leading, spacing: 10) {
-                            ForEach(schedule.days, id: \.date) { day in
-                                VStack(alignment: .leading, spacing: 0) {
-                                    Text(day.label.isEmpty ? day.date : day.label)
-                                        .font(Theme.font(13, weight: .bold))
-                                        .foregroundStyle(day.isToday ? Theme.red : Theme.textSecondary)
-                                        .padding(.horizontal, 16)
-                                        .padding(.top, 10)
-                                        .padding(.bottom, 6)
-
-                                    VStack(spacing: 0) {
-                                        ForEach(Array(day.matches.enumerated()), id: \.element.matchId) { idx, match in
-                                            if idx > 0 {
-                                                Divider().opacity(0.45).padding(.horizontal, 16)
-                                            }
-                                            TabRouteLink(
-                                                value: ScoreRoute.match(MatchRoutePayload(match: match)),
-                                                highlightsSelection: false
-                                            ) {
-                                                HomeMatchRow(match: match)
-                                            }
-                                        }
-                                    }
-                                    .background(Theme.cardBg)
-                                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                                    .padding(.horizontal, 12)
-                                }
-                                .id(day.date)
-                            }
-                        }
-                        .scrollTargetLayout()
-                        .padding(.vertical, 10)
-                    }
-                    .scrollPosition(id: $scrollPos, anchor: .top)
-                    .hupuRefreshable { await load() }
-                }
-            } else if loading {
-                ProgressView("加载赛程…")
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else {
-                VStack(spacing: 12) {
-                    Text(errorText ?? "加载失败")
-                        .font(Theme.font(14))
-                        .foregroundStyle(Theme.red)
-                    Button("重试") { Task { await load() } }
-                        .foregroundStyle(Theme.red)
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-            }
-        }
-        .background(Theme.appBg)
-        .navigationTitle(title)
-        .navigationBarTitleDisplayMode(.inline)
-        .detailTabBarVisibility()
-        .task { await load() }
-    }
-
-    private func load() async {
-        if schedule == nil { loading = true }
-        errorText = nil
-        do {
-            let s = try await Deps.shared.matchScraper.fetchSchedule(tag: tag)
-            schedule = s
-            if scrollPos == nil {
-                if let idx = MatchDayPick.todayIndex(s.days) {
-                    scrollPos = s.days[idx].date
-                } else if !s.anchorMatchId.isEmpty,
-                   let d = s.days.first(where: { $0.matches.contains { $0.matchId == s.anchorMatchId } }) {
-                    scrollPos = d.date
-                } else {
-                    scrollPos = s.days.first(where: \.isToday)?.date ?? s.days.last?.date
-                }
-            }
-        } catch {
-            errorText = error.localizedDescription
-        }
-        loading = false
-    }
-}
-
 // MARK: - 联赛数据榜（球队战绩排行 + 球员数据榜）
 
 struct LeagueStatsView: View {
@@ -781,7 +605,8 @@ struct LeagueStatsView: View {
     var body: some View {
         VStack(spacing: 0) {
             Picker("数据维度", selection: $mode) {
-                Text("球队排行").tag(0)
+                Text(league == "cba" ? "积分榜" : "球队排行").tag(0)
+                if league == "cba" { Text("球队单项").tag(2) }
                 Text("球员数据").tag(1)
             }
             .pickerStyle(.segmented)
@@ -791,10 +616,12 @@ struct LeagueStatsView: View {
 
             Divider().opacity(0.35)
 
-            if let data {
+            if mode == 0 && league == "cba" {
+                LeagueStandingsView(league: .cba)
+            } else if let data {
                 ScrollView {
                     VStack(spacing: 12) {
-                        if mode == 0 {
+                        if mode != 1 {
                             teamRankSection(data)
                         } else {
                             playerRankSection(data)

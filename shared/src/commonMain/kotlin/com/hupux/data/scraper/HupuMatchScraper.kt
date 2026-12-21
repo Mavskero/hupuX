@@ -80,7 +80,7 @@ enum class MatchTag(val businessId: String, val label: String) {
     EPL("epl", "英超"),
     UCL("chlg", "欧冠"),
     WORLD_CUP("worldcup", "世界杯"),
-    ASIA_CUP("asiacup", "亚洲杯"),
+    ASIA_CUP("asiacup", "男篮亚洲杯"),
     LOL("lol", "英雄联盟"),
     LPL("lpl", "LPL"),
     LCK("lck", "LCK"),
@@ -88,7 +88,9 @@ enum class MatchTag(val businessId: String, val label: String) {
     PUBG("pubg", "绝地求生"),
     TENNIS("tennis", "网球"),
     WNBA("wnba", "WNBA"),
-    CUBA("cuba", "CUBA")
+    CUBA("cuba", "CUBA"),
+    VAL("val", "无畏契约"),
+    CS2("cs2", "CS2")
 }
 
 /**
@@ -128,6 +130,16 @@ class HupuMatchScraper(
             val day = dayEl.obj
             val dayTime = day.str("dayTime") ?: ""
             val matches = (day.arr("matchData") ?: EmptyJsonArray).mapNotNull { parseMatch(it.obj, dayTime) }
+                .filter { match ->
+                    // 聚合接口还会混入国家队预选赛、其他赛区和非比赛的讨论室。
+                    val name = match.competition
+                    when (tag) {
+                        MatchTag.CBA -> name.startsWith("CBA", ignoreCase = true)
+                        MatchTag.LPL, MatchTag.LCK -> name.startsWith(tag.label, ignoreCase = true)
+                        MatchTag.KOG, MatchTag.LOL, MatchTag.VAL -> !name.startsWith("讨论室") && !name.startsWith("休赛期")
+                        else -> true
+                    }
+                }
             if (matches.isEmpty()) null
             else MatchDay(
                 date = dayTime,
@@ -1257,6 +1269,8 @@ class HupuMatchScraper(
             u.contains("LCK") -> MatchTag.LCK
             u.contains("LOL") || leagueType.contains("英雄联盟") -> MatchTag.LOL
             u.contains("KPL") || leagueType.contains("王者") -> MatchTag.KOG
+            leagueType.contains("无畏契约") || u.contains("VALORANT") -> MatchTag.VAL
+            u.contains("CS2") -> MatchTag.CS2
             u.contains("PUBG") || leagueType.contains("绝地") -> MatchTag.PUBG
             leagueType.contains("网球") || u.contains("ATP") || u.contains("WTA") -> MatchTag.TENNIS
             else -> null
