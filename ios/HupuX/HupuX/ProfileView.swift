@@ -32,6 +32,7 @@ struct ProfileView: View {
                     VStack(spacing: 12) {
                         Text(errorText ?? "加载失败").font(.caption).foregroundStyle(Theme.textSecondary)
                         Button("重试") { Task { await load() } }.foregroundStyle(Theme.red)
+                        historyLink
                         Button("退出登录") { logout() }.foregroundStyle(Theme.textSecondary)
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -61,6 +62,9 @@ struct ProfileView: View {
                 SidebarRow(title: "登录", icon: "person.crop.circle", expanded: expanded) {
                     showLogin = true
                 }
+            }
+            SidebarRow(title: "浏览历史", icon: "clock.arrow.circlepath", expanded: expanded) {
+                router.show(ProfileRoute.history)
             }
         }
         .sheet(isPresented: $showLogin, onDismiss: { loginHasDraft = false }) {
@@ -107,8 +111,20 @@ struct ProfileView: View {
                     .clipShape(Capsule())
             }
             .padding(.top, 6)
+            historyLink
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private var historyLink: some View {
+        TabRouteLink(value: ProfileRoute.history) {
+            Label("浏览历史", systemImage: "clock.arrow.circlepath")
+                .font(Theme.font(15, weight: .medium))
+                .foregroundStyle(Theme.textPrimary)
+                .frame(minHeight: 44)
+                .padding(.horizontal, 20)
+                .contentShape(Rectangle())
+        }
     }
 
     // MARK: 已登录
@@ -236,6 +252,8 @@ struct ProfileView: View {
             entryRow(icon: "hand.thumbsup", label: "我的推荐", route: .recommends(uid: p.uid))
             divider
             entryRow(icon: "bookmark", label: "我的收藏", route: .favorites)
+            divider
+            entryRow(icon: "clock.arrow.circlepath", label: "浏览历史", route: .history)
             divider
             entryRow(icon: "bell", label: "消息中心", route: .messages)
         }

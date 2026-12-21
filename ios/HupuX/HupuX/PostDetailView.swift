@@ -23,6 +23,7 @@ private extension View {
 struct PostDetailView: View {
     @Environment(AppRouter.self) private var router
     let tid: String
+    let resumeReading: Bool
 
     @State private var detail: PostDetail?            // 移动版：标题/正文/作者
     @State private var desktop: DesktopRepliesPage?   // 桌面版：评论 + fid（登录后）
@@ -36,7 +37,10 @@ struct PostDetailView: View {
     @State private var bodyHeight: CGFloat = 1
     /// The post is shown once its body is laid out (see `HTMLBodyView.onReady`), all at once.
     @State private var bodyReady = false
-    @State private var scrollPosition: PostScrollTarget?
+    @State private var scrollPosition = ScrollPosition(idType: PostScrollTarget.self)
+    @State private var headerHeight: CGFloat = 0
+    @State private var visit: PostHistory.Entry?
+    @State private var pendingPosition: PostHistory.Position?
 
     /// 弹层显示的引用和发送时使用的 pid 始终来自同一次点击。
     private struct ReplyDraft: Identifiable {
@@ -50,7 +54,7 @@ struct PostDetailView: View {
     @State private var loadingMoreComments = false
     @State private var viewerImage: ViewerImage?      // 全屏看图
 
-    private enum PostScrollTarget: Hashable {
+    nonisolated private enum PostScrollTarget: Hashable, Sendable {
         case body, comments, comment(String)
     }
 
@@ -63,14 +67,16 @@ struct PostDetailView: View {
         var isCollected: Bool
         var isRecommended: Bool
         var bodyHeight: CGFloat
-        var scrollPosition: PostScrollTarget?
+        var scrollPosition: ScrollPosition
+        var visit: PostHistory.Entry?
         var sortMode: Int
         var commentPage: Int
         var hasMoreComments: Bool
     }
 
-    init(tid: String) {
+    init(tid: String, resumeReading: Bool = false) {
         self.tid = tid
+        self.resumeReading = resumeReading
         if let h = LayoutHandoff.shared.restore(Handoff.self, for: "post.\(tid)"), h.detail != nil {
             _detail = State(initialValue: h.detail)
             _desktop = State(initialValue: h.desktop)
@@ -81,6 +87,7 @@ struct PostDetailView: View {
             _bodyHeight = State(initialValue: h.bodyHeight)
             _bodyReady = State(initialValue: true)
             _scrollPosition = State(initialValue: h.scrollPosition)
+            _visit = State(initialValue: h.visit)
             _sortMode = State(initialValue: h.sortMode)
             _commentPage = State(initialValue: h.commentPage)
             _hasMoreComments = State(initialValue: h.hasMoreComments)
@@ -90,7 +97,7 @@ struct PostDetailView: View {
 
     private var handoffTrigger: [AnyHashable] {
         [detail != nil, desktop != nil, comments.count, likedPids, isCollected, isRecommended,
-         bodyHeight, scrollPosition, sortMode, commentPage, hasMoreComments]
+         bodyHeight, scrollPosition.viewID(type: PostScrollTarget.self), sortMode, commentPage, hasMoreComments]
     }
 
     private func saveHandoff() {
@@ -98,7 +105,7 @@ struct PostDetailView: View {
         LayoutHandoff.shared.save(Handoff(
             detail: detail, desktop: desktop, comments: comments, likedPids: likedPids,
             isCollected: isCollected, isRecommended: isRecommended, bodyHeight: bodyHeight,
-            scrollPosition: scrollPosition, sortMode: sortMode, commentPage: commentPage,
+            scrollPosition: scrollPosition, visit: visit, sortMode: sortMode, commentPage: commentPage,
             hasMoreComments: hasMoreComments
         ), for: "post.\(tid)")
     }
@@ -122,7 +129,9 @@ struct PostDetailView: View {
                     // 评论不用懒加载：懒加载只能估算没显示过的评论有多高，滚动中边算边改，页面就一跳一跳；
                     // 快速滑到底时按估算的高度留了一大截空白。评论是一页页加载的，全部实排也不慢。
                     VStack(spacing: 8) {
-                        headerCard(detail).id(PostScrollTarget.body)
+                        headerCard(detail)
+                            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { headerHeight = $0 }
+                            .id(PostScrollTarget.body)
                         VStack(spacing: 8) {
                             commentsHeader(detail).id(PostScrollTarget.comments)
                             ForEach(displayedComments, id: \.pid) { c in
@@ -146,16 +155,24 @@ struct PostDetailView: View {
                 }
                 // 离底部不到 1200pt 就加载下一页（评论数变了还在底部附近就接着加载）。
                 .onScrollGeometryChange(for: Int.self) { g in
-                    g.contentSize.height - g.visibleRect.maxY < 1200 ? comments.count : -1
+                    pendingPosition == nil && g.contentSize.height - g.visibleRect.maxY < 1200 ? comments.count : -1
                 } action: { _, count in
                     if count >= 0 && sortMode == 0 { Task { await loadMoreComments() } }
                 }
-                .scrollPosition(id: $scrollPosition)
+                .scrollPosition($scrollPosition)
+                .onScrollPhaseChange { previous, phase, context in
+                    if phase == .idle && (previous == .interacting || previous == .decelerating) {
+                        saveReadingPosition(context.geometry)
+                    }
+                }
+                .task(id: bodyReady && !loading && headerHeight > 0) {
+                    if bodyReady && !loading && headerHeight > 0 { await restoreReadingPosition() }
+                }
                 .background(Theme.appBg)
                 // 正文（网页）排好版、图片留好位置之前先不显示，免得标题和评论先出来、再被正文顶下去。
-                .opacity(bodyReady ? 1 : 0)
+                .opacity(bodyReady && pendingPosition == nil ? 1 : 0)
                 .overlay {
-                    if !bodyReady {
+                    if !bodyReady || pendingPosition != nil {
                         ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
                     }
                 }
@@ -335,11 +352,54 @@ struct PostDetailView: View {
 
     // MARK: 数据
 
+    // 正文随字体、屏宽重排，按比例恢复。评论用 pid，避免新评论插入后定位到其他楼层。
+    private func saveReadingPosition(_ geometry: ScrollGeometry) {
+        guard let visit, bodyReady, pendingPosition == nil, headerHeight > 0 else { return }
+        let y = geometry.contentOffset.y + geometry.contentInsets.top
+        let position: PostHistory.Position?
+        if y < 1 {
+            position = nil
+        } else if y >= headerHeight, case .comment(let pid) = scrollPosition.viewID(type: PostScrollTarget.self) {
+            position = .comment(pid: pid, page: commentPage, sort: sortMode)
+        } else {
+            position = .article(fraction: min(y / headerHeight, 1))
+        }
+        Session.shared.history.updatePosition(position, for: visit)
+    }
+
+    private func restoreReadingPosition() async {
+        guard let pendingPosition else { return }
+        defer { self.pendingPosition = nil }
+        switch pendingPosition {
+        case .article(let fraction):
+            scrollPosition.scrollTo(y: fraction * headerHeight)
+        case .comment(let pid, let page, let sort):
+            // 避免重开长帖时一次拉取大量分页。找不到原楼时从评论区开始。
+            while !comments.contains(where: { $0.pid == pid }), hasMoreComments,
+                  commentPage < min(page, 5), !Task.isCancelled {
+                let previous = commentPage
+                await loadMoreComments()
+                if previous == commentPage { break }
+            }
+            guard !Task.isCancelled else { return }
+            sortMode = sort
+            let found = comments.contains { $0.pid == pid }
+            scrollPosition.scrollTo(id: found ? PostScrollTarget.comment(pid) : .comments, anchor: .top)
+        }
+    }
+
     private func load() async {
         loading = true
         errorText = nil
+        let history = Session.shared.history
         do {
             let mobile = try await Deps.shared.hupuScraper.fetchPost(tid: tid)
+            guard !Task.isCancelled else { return }
+            if history === Session.shared.history {
+                visit = history.record(tid: tid, title: mobile.title, topic: mobile.topicName,
+                                       author: mobile.author, resume: resumeReading)
+                pendingPosition = visit?.position
+            }
             detail = mobile
             // 亮评和第一页可能包含同一条回复，滚动定位和 ForEach 都要求 pid 唯一。
             comments = mobile.comments.unique(by: \.pid)

@@ -8,7 +8,10 @@
 import SwiftUI
 import Shared
 
-struct PostRoute: Hashable { let tid: String }
+struct PostRoute: Hashable {
+    let tid: String
+    var resumeReading = false
+}
 struct ZoneRoute: Hashable { let topicId: Int32; let name: String }
 struct TopicRoute: Hashable { let tagId: Int64; let name: String }
 struct HomeScheduleRoute: Hashable { let tag: MatchTag; let title: String }
@@ -74,6 +77,7 @@ enum ProfileRoute: Hashable {
     case replies(uid: String)     // 回复记录
     case recommends(uid: String)  // 推荐记录
     case favorites                // 我的收藏
+    case history                  // 浏览历史
     case userSpace(uid: String)   // 他人主页（评论发言人 puid）
     case messages                 // 消息中心
 }
@@ -94,7 +98,7 @@ enum AppRoute: Hashable {
     /// 列表型容器路由（如专区、话题、联赛赛程、数据榜）：在 Duo 内屏模式下先占满主栏不分屏，点开内部帖子/比赛时再展开右侧阅读区。
     var isPrimaryContainer: Bool {
         switch self {
-        case .zone, .topic, .homeSchedule, .leagueStats:
+        case .zone, .topic, .homeSchedule, .leagueStats, .profile(.history):
             return true
         case .post, .settings, .subReplies, .profile, .score, .player:
             return false
@@ -134,7 +138,7 @@ struct AppRouteView: View {
     var body: some View {
         switch route {
         case .post(let r):
-            PostDetailView(tid: r.tid)
+            PostDetailView(tid: r.tid, resumeReading: r.resumeReading)
                 .id(r.tid)
         case .zone(let r):
             ZoneDetailView(topicId: r.topicId, name: r.name)
@@ -159,6 +163,7 @@ struct AppRouteView: View {
             case .replies(let uid):    UserReplyListView(uid: uid)
             case .recommends(let uid): UserRecommendListView(uid: uid)
             case .favorites:           UserFavoriteListView()
+            case .history:             PostHistoryView()
             case .userSpace(let uid):  UserSpaceView(uid: uid)
             case .messages:            MessageView()
             }
@@ -180,7 +185,7 @@ extension View {
     func hupuDestinations() -> some View {
         self
             .navigationDestination(for: AppRoute.self) { AppRouteView(route: $0).listColumnInsets() }
-            .navigationDestination(for: PostRoute.self) { PostDetailView(tid: $0.tid).id($0.tid).listColumnInsets() }
+            .navigationDestination(for: PostRoute.self) { AppRouteView(route: .post($0)).listColumnInsets() }
             .navigationDestination(for: ZoneRoute.self) { ZoneDetailView(topicId: $0.topicId, name: $0.name).id($0.topicId).listColumnInsets() }
             .navigationDestination(for: TopicRoute.self) { TopicDetailView(tagId: $0.tagId, name: $0.name).id($0.tagId).listColumnInsets() }
             .navigationDestination(for: HomeScheduleRoute.self) { HomeLeagueScheduleView(tag: $0.tag, title: $0.title).id($0.tag.businessId).listColumnInsets() }
