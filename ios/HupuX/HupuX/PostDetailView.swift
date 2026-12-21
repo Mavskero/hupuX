@@ -587,14 +587,25 @@ struct CommentCardView: View {
                 ForEach(Array(parsed.images.enumerated()), id: \.offset) { _, url in
                     // 图片先按地址里的原图尺寸留好位置：评论往回翻时会重建、图片重新加载，大小不变才不会把页面顶得跳。
                     let box = Self.commentImageSize(url)
-                    AsyncImage(url: URL(string: url)) { phase in
-                        if case .success(let img) = phase { img.resizable().scaledToFit() }
-                        else { Color.clear }
+                    HStack(spacing: 0) {
+                        AsyncImage(url: URL(string: url)) { phase in
+                            if case .success(let img) = phase { img.resizable().scaledToFit() }
+                            else { Color.clear }
+                        }
+                        .frame(width: box.width, height: box.height, alignment: .topLeading)
+                        .clipShape(RoundedRectangle(cornerRadius: 6))
+                        .contentShape(Rectangle())
+                        .onTapGesture { viewerImage = ViewerImage(url) }
+
+                        // 把同一行的剩余宽度交给楼中楼，和图片预览的点击区域分开。
+                        if let onSubReplies {
+                            Button(action: onSubReplies) {
+                                Color.clear.frame(height: box.height).contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("查看这条评论的回复")
+                        }
                     }
-                    .frame(width: box.width, height: box.height, alignment: .topLeading)
-                    .clipShape(RoundedRectangle(cornerRadius: 6))
-                    .contentShape(Rectangle())
-                    .onTapGesture { viewerImage = ViewerImage(url) }
                 }
 
                 HStack(spacing: 0) {
@@ -632,7 +643,7 @@ struct CommentCardView: View {
         .fullScreenCover(item: $viewerImage) { ImageViewer(url: $0.url) }
     }
 
-    /// 只让引用和正文进入楼中楼，图片、用户链接和操作按钮保留各自的点击行为。
+    /// 引用和正文整行可点，图片旁的空白使用相同的楼中楼入口。
     @ViewBuilder private func replyText(_ text: String) -> some View {
         let content = VStack(alignment: .leading, spacing: 5) {
             if let quote = comment.quoteContent, !quote.isEmpty {
