@@ -1,50 +1,34 @@
 import SwiftUI
 import Shared
 
+/// 专区里的赛程和榜单入口，只对应本专区的赛事。
 struct ZoneLeagueLinks: View {
     @Environment(AppRouter.self) private var router
-    @State private var league: SportsLeague
-
-    init(league: SportsLeague) {
-        _league = State(initialValue: league)
-    }
+    let league: SportsLeague
 
     var body: some View {
-        let siblings = SportsLeague.allCases.filter { $0.sportCategory == league.sportCategory }
         HStack(spacing: 0) {
-            if siblings.count > 1 {
-                Menu {
-                    Picker("赛事", selection: $league) {
-                        ForEach(siblings) { choice in Text(choice.label).tag(choice) }
-                    }
-                } label: {
-                    HStack(spacing: 5) {
-                        leagueName
-                        Image(systemName: "chevron.down").font(.system(size: 10, weight: .bold))
-                            .foregroundStyle(Theme.textSecondary)
-                    }.frame(minHeight: 44)
+            Text(league.label).font(Theme.font(14, weight: .bold))
+                .foregroundStyle(Theme.textPrimary).lineLimit(1).minimumScaleFactor(0.75)
+            Spacer(minLength: 4)
+            link("赛程", icon: "calendar") { router.push(HomeScheduleRoute(league: league)) }
+            Divider().frame(height: 14)
+            if league.hasStatsPage {
+                link("数据", icon: "chart.bar.fill") {
+                    router.push(LeagueStatsRoute(league: league.id, title: league.label + " 数据"))
                 }
             } else {
-                leagueName
+                link(league.tableTitle, icon: "trophy.fill") {
+                    router.push(HomeScheduleRoute(league: league, section: .standings))
+                }
             }
-            Spacer(minLength: 4)
-            link("赛程", icon: "calendar", section: .schedule)
-            Divider().frame(height: 14)
-            link(league.tableTitle, icon: "trophy.fill", section: .standings)
         }
         .padding(.leading, 14).padding(.trailing, 4)
         .background(Theme.cardBg, in: RoundedRectangle(cornerRadius: 12))
     }
 
-    private var leagueName: some View {
-        Text(league.label).font(Theme.font(14, weight: .bold))
-            .foregroundStyle(Theme.textPrimary).lineLimit(1).minimumScaleFactor(0.75)
-    }
-
-    private func link(_ label: String, icon: String, section: LeagueSection) -> some View {
-        Button {
-            router.push(HomeScheduleRoute(league: league, section: section))
-        } label: {
+    private func link(_ label: String, icon: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
             HStack(spacing: 5) {
                 Image(systemName: icon).foregroundStyle(Theme.red)
                 Text(label).foregroundStyle(Theme.textPrimary)
@@ -56,29 +40,23 @@ struct ZoneLeagueLinks: View {
     }
 }
 
+/// 单个赛事的赛程和榜单，不能切到别的赛事（要看其他赛事走「评分」页）。
 struct HomeLeagueScheduleView: View {
-    @State private var league: SportsLeague
+    let league: SportsLeague
     @State private var section: LeagueSection
     @State private var choices = LeagueChoices()
 
     init(route: HomeScheduleRoute) {
-        _league = State(initialValue: route.league)
+        league = route.league
         _section = State(initialValue: route.section)
     }
 
     var body: some View {
-        let siblings = SportsLeague.allCases.filter { $0.sportCategory == league.sportCategory }
-        VStack(spacing: 0) {
-            if siblings.count > 1 {
-                LeagueFilters(labels: siblings.map(\.label), index: siblings.firstIndex(of: league) ?? 0) { league = siblings[$0] }
-                    .splitColumnWidth()
-            }
-            LeagueContent(league: league, section: $section, choices: choices)
-        }
-        .navigationTitle(league.label)
-        .navigationBarTitleDisplayMode(.inline)
-        .detailTabBarVisibility()
-        .background(Theme.appBg)
+        LeagueContent(league: league, section: $section, choices: choices, showsStandings: !league.hasStatsPage)
+            .navigationTitle(league.hasStatsPage ? league.label + " 赛程" : league.label)
+            .navigationBarTitleDisplayMode(.inline)
+            .detailTabBarVisibility()
+            .background(Theme.appBg)
     }
 }
 
@@ -93,19 +71,22 @@ struct LeagueContent: View {
     let league: SportsLeague
     @Binding var section: LeagueSection
     let choices: LeagueChoices
+    var showsStandings = true
 
     var body: some View {
         VStack(spacing: 0) {
-            Picker("赛事信息", selection: $section) {
-                Text("赛程").tag(LeagueSection.schedule)
-                Text(league.tableTitle).tag(LeagueSection.standings)
+            if showsStandings {
+                Picker("赛事信息", selection: $section) {
+                    Text("赛程").tag(LeagueSection.schedule)
+                    Text(league.tableTitle).tag(LeagueSection.standings)
+                }
+                .pickerStyle(.segmented)
+                .padding(.horizontal, 14).padding(.vertical, 8)
+                .background(Theme.cardBg)
+                .splitColumnWidth()
             }
-            .pickerStyle(.segmented)
-            .padding(.horizontal, 14).padding(.vertical, 8)
-            .background(Theme.cardBg)
-            .splitColumnWidth()
             Group {
-                if section == .standings {
+                if showsStandings, section == .standings {
                     LeagueStandingsView(league: league, choices: choices).splitColumnWidth()
                 } else if let tag = MatchTag.entries.first(where: { $0.businessId == league.id }) {
                     HupuScheduleView(tag: tag, choices: choices)

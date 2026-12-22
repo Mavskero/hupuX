@@ -372,8 +372,12 @@ struct HomeShortcutRow: View {
                         onOpenSchedule(HomeScheduleRoute(league: second))
                     }
                 }
-                shortcutButton(title: first.tableTitle, icon: "trophy.fill", tint: Theme.red) {
-                    onOpenSchedule(HomeScheduleRoute(league: first, section: .standings))
+                // NBA、CBA 的榜单在「数据」里，不单放入口。
+                if !first.hasStatsPage {
+                    let several = channel == .fifa || channel == .lol
+                    shortcutButton(title: (several ? first.label : "") + first.tableTitle, icon: "trophy.fill", tint: Theme.red) {
+                        onOpenSchedule(HomeScheduleRoute(league: first, section: .standings))
+                    }
                 }
                 switch channel {
                 case .nba, .cba:
@@ -600,12 +604,15 @@ struct LeagueStatsView: View {
     @State private var errorText: String?
     @State private var mode = 0 // 0 球队榜, 1 球员榜
     @State private var selectedPlayerCatIdx = 0
+    /// 各单项的前 10 名，选中时才取；取到之前先显示概览里的前 5 名。
+    @State private var topPlayers: [String: [LeaguePlayerLeader]] = [:]
+    @State private var topPlayersFailed: Set<String> = []
     @State private var selectedTeamStatIdx = 0
 
     var body: some View {
         VStack(spacing: 0) {
             Picker("数据维度", selection: $mode) {
-                Text(league == "cba" ? "积分榜" : "球队排行").tag(0)
+                Text(league == "cba" ? "积分榜" : "战绩榜").tag(0)
                 if league == "cba" { Text("球队单项").tag(2) }
                 Text("球员数据").tag(1)
             }
@@ -659,20 +666,21 @@ struct LeagueStatsView: View {
                     Text(group.name)
                         .font(Theme.font(14, weight: .bold))
                         .foregroundStyle(Theme.textPrimary)
-                        .padding(.horizontal, 14)
+                        .padding(.horizontal, 10)
                         .padding(.top, 12)
                         .padding(.bottom, 8)
 
-                    HStack {
+                    HStack(spacing: 4) {
                         Text("排名 / 球队").frame(maxWidth: .infinity, alignment: .leading)
-                        Text("胜-负").frame(width: 54, alignment: .trailing)
-                        Text("胜率").frame(width: 52, alignment: .trailing)
-                        Text("胜差").frame(width: 44, alignment: .trailing)
-                        Text("近况").frame(width: 48, alignment: .trailing)
+                        Text("胜-负").frame(width: 46, alignment: .trailing)
+                        Text("胜率").frame(width: 44, alignment: .trailing)
+                        Text("胜差").frame(width: 32, alignment: .trailing)
+                        Text("近况").frame(width: 42, alignment: .trailing)
                     }
                     .font(Theme.font(11, weight: .semibold))
+                    .lineLimit(1).minimumScaleFactor(0.75)
                     .foregroundStyle(Theme.textTertiary)
-                    .padding(.horizontal, 14)
+                    .padding(.horizontal, 10)
                     .padding(.bottom, 6)
 
                     ForEach(Array(group.teams.enumerated()), id: \.element.id) { idx, team in
@@ -749,36 +757,35 @@ struct LeagueStatsView: View {
                 router.push(ZoneRoute(topicId: topicId, name: "\(team.teamName)专区"))
             }
         } label: {
-            HStack(spacing: 6) {
+            HStack(spacing: 4) {
                 Text("\(team.rank)")
                     .font(Theme.font(13, weight: .bold).monospacedDigit())
                     .foregroundStyle(team.rank <= 6 ? Theme.red : (team.rank <= 10 ? Theme.textPrimary : Theme.textTertiary))
-                    .frame(width: 22, alignment: .leading)
-                HomeTeamLogo(url: team.logo, size: 24)
+                    .frame(width: 18, alignment: .leading)
+                HomeTeamLogo(url: team.logo, size: 22)
                 Text(team.teamName)
                     .font(Theme.font(13, weight: .medium))
                     .foregroundStyle(Theme.textPrimary)
-                    .lineLimit(1)
-                Spacer(minLength: 4)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 Text("\(team.won)-\(team.lost)")
                     .font(Theme.font(13, weight: .semibold).monospacedDigit())
                     .foregroundStyle(Theme.textPrimary)
-                    .frame(width: 54, alignment: .trailing)
+                    .frame(width: 46, alignment: .trailing)
                 Text(team.winRate)
                     .font(Theme.font(12).monospacedDigit())
                     .foregroundStyle(Theme.textSecondary)
-                    .frame(width: 52, alignment: .trailing)
+                    .frame(width: 44, alignment: .trailing)
                 Text(team.gb)
                     .font(Theme.font(12).monospacedDigit())
                     .foregroundStyle(Theme.textSecondary)
-                    .frame(width: 44, alignment: .trailing)
+                    .frame(width: 32, alignment: .trailing)
                 Text(team.streak)
                     .font(Theme.font(11))
                     .foregroundStyle(team.streak.contains("胜") ? Theme.red : Theme.textTertiary)
-                    .frame(width: 48, alignment: .trailing)
-                    .lineLimit(1)
+                    .frame(width: 42, alignment: .trailing)
             }
-            .padding(.horizontal, 14)
+            .lineLimit(1).minimumScaleFactor(0.75)
+            .padding(.horizontal, 10)
             .padding(.vertical, 9)
             .contentShape(Rectangle())
         }
@@ -814,8 +821,9 @@ struct LeagueStatsView: View {
             .frame(height: 36)
 
             let cat = data.playerCategories[min(selectedPlayerCatIdx, data.playerCategories.count - 1)]
+            let players = topPlayers[cat.id] ?? cat.players
             VStack(spacing: 0) {
-                ForEach(Array(cat.players.enumerated()), id: \.element.id) { idx, p in
+                ForEach(Array(players.enumerated()), id: \.element.id) { idx, p in
                     if idx > 0 { Divider().opacity(0.4).padding(.leading, 14) }
                     Button {
                         guard !p.playerId.isEmpty else { return }
@@ -872,8 +880,30 @@ struct LeagueStatsView: View {
                     .buttonStyle(.plain)
                     .disabled(p.playerId.isEmpty)
                 }
+                if topPlayers[cat.id] == nil {
+                    Group {
+                        if topPlayersFailed.contains(cat.id) {
+                            Button("第 6–10 名加载失败，点此重试") { Task { await loadTopPlayers(cat) } }
+                                .font(Theme.font(12)).foregroundStyle(Theme.red)
+                        } else {
+                            ProgressView()
+                        }
+                    }
+                    .frame(maxWidth: .infinity, minHeight: 44)
+                }
             }
             .background(Theme.cardBg, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .task(id: cat) { await loadTopPlayers(cat) }
+        }
+    }
+
+    private func loadTopPlayers(_ category: LeaguePlayerCategory, force: Bool = false) async {
+        guard force || topPlayers[category.id] == nil else { return }
+        topPlayersFailed.remove(category.id)
+        do {
+            topPlayers[category.id] = try await LeagueStatsService.shared.topPlayers(category, forceRefresh: force)
+        } catch {
+            if !Task.isCancelled { topPlayersFailed.insert(category.id) }
         }
     }
 
@@ -882,6 +912,13 @@ struct LeagueStatsView: View {
         errorText = nil
         do {
             data = try await LeagueStatsService.shared.fetch(league: league, forceRefresh: force)
+            if force, let data {
+                // 刷新后其他单项下次选中再取，当前这项马上更新。
+                let current = data.playerCategories.indices.contains(selectedPlayerCatIdx)
+                    ? data.playerCategories[selectedPlayerCatIdx] : nil
+                topPlayers = topPlayers.filter { $0.key == current?.id }
+                if mode == 1, let current { await loadTopPlayers(current, force: true) }
+            }
         } catch {
             errorText = error.localizedDescription
         }

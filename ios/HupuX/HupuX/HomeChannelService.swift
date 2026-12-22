@@ -901,6 +901,8 @@ nonisolated struct LeaguePlayerCategory: Identifiable, Hashable, Sendable {
     let id: String
     let name: String
     let players: [LeaguePlayerLeader]
+    /// 完整榜单接口的查询参数（概览只给前 5 名）。
+    var query = ""
 }
 
 nonisolated struct LeagueTeamStatLeader: Identifiable, Hashable, Sendable {
@@ -931,6 +933,44 @@ actor LeagueStatsService {
     private static let mobileWebUA =
         "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1"
     private var cache: [String: (Date, LeagueStatsData)] = [:]
+    private var topCache: [String: (Date, [LeaguePlayerLeader])] = [:]
+
+    /// 某个球员单项的前 10 名（虎扑「查看全部」用的接口，字段和概览一样）。
+    func topPlayers(_ category: LeaguePlayerCategory, forceRefresh: Bool = false) async throws -> [LeaguePlayerLeader] {
+        guard !category.query.isEmpty else { return Array(category.players.prefix(10)) }
+        if !forceRefresh, let (at, cached) = topCache[category.query], Date().timeIntervalSince(at) < 300 {
+            return cached
+        }
+        let json = try await fetchHTML("https://games.mobileapi.hupu.com/1/8.2.10/basketballapi/playerSingleDimensionSeasonRank?" + category.query)
+        guard let root = try JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any],
+              let result = root["result"] as? [String: Any],
+              let list = result["rankInfoList"] as? [[String: Any]], !list.isEmpty else {
+            throw URLError(.cannotParseResponse)
+        }
+        let players = Array(Self.players(list, category: category.name).prefix(10))
+        topCache[category.query] = (Date(), players)
+        return players
+    }
+
+    private static func players(_ list: [[String: Any]], category: String) -> [LeaguePlayerLeader] {
+        list.enumerated().compactMap { idx, p in
+            let pName = (p["playerName"] as? String) ?? ""
+            guard !pName.isEmpty else { return nil }
+            let detail = [("pts", "分"), ("reb", "板"), ("ast", "助")].compactMap { key, unit in
+                HomeFeedService.stringValue(p[key]).map { $0 + unit }
+            }.joined(separator: " · ")
+            return LeaguePlayerLeader(
+                id: "\(category)-\(pName)-\(idx)",
+                playerId: HomeFeedService.stringValue(p["playerId"]) ?? "",
+                rank: HomeFeedService.intValue(p["rank"]) ?? (idx + 1),
+                playerName: pName,
+                photo: HomeFeedService.normalizeURL(p["photo"] as? String ?? ""),
+                teamName: (p["teamShortName"] as? String) ?? (p["teamName"] as? String) ?? "",
+                value: HomeFeedService.stringValue(p["value"]) ?? "-",
+                detailLine: detail
+            )
+        }
+    }
 
     func fetch(league: String, forceRefresh: Bool = false) async throws -> LeagueStatsData {
         let key = league.lowercased()
@@ -1002,32 +1042,10 @@ actor LeagueStatsService {
             for cat in dArr.prefix(12) {
                 let name = (cat["chineseName"] as? String) ?? (cat["engName"] as? String) ?? ""
                 guard !name.isEmpty, let list = cat["rankInfoList"] as? [[String: Any]], !list.isEmpty else { continue }
-                let players: [LeaguePlayerLeader] = list.enumerated().compactMap { idx, p in
-                    let pName = (p["playerName"] as? String) ?? ""
-                    guard !pName.isEmpty else { return nil }
-                    let team = (p["teamShortName"] as? String) ?? (p["teamName"] as? String) ?? ""
-                    let val = HomeFeedService.stringValue(p["value"]) ?? "-"
-                    let pts = HomeFeedService.stringValue(p["pts"])
-                    let reb = HomeFeedService.stringValue(p["reb"])
-                    let ast = HomeFeedService.stringValue(p["ast"])
-                    let detail = [
-                        pts.map { "\($0)分" },
-                        reb.map { "\($0)板" },
-                        ast.map { "\($0)助" }
-                    ].compactMap { $0 }.joined(separator: " · ")
-                    return LeaguePlayerLeader(
-                        id: "\(name)-\(pName)-\(idx)",
-                        playerId: HomeFeedService.stringValue(p["playerId"]) ?? "",
-                        rank: HomeFeedService.intValue(p["rank"]) ?? (idx + 1),
-                        playerName: pName,
-                        photo: HomeFeedService.normalizeURL(p["photo"] as? String ?? ""),
-                        teamName: team,
-                        value: val,
-                        detailLine: detail
-                    )
-                }
+                let players = Array(Self.players(list, category: name).prefix(10))
+                let query = (cat["allUrl"] as? String)?.components(separatedBy: "playerRank?").dropFirst().first ?? ""
                 if !players.isEmpty {
-                    playerCategories.append(LeaguePlayerCategory(id: name, name: name, players: players))
+                    playerCategories.append(LeaguePlayerCategory(id: name, name: name, players: players, query: query))
                 }
             }
         }

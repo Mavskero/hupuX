@@ -81,6 +81,9 @@ nonisolated enum SportsLeague: String, CaseIterable, Identifiable, Sendable {
         }
     }
 
+    /// 有「数据」页的赛事：榜单并在「数据」里，专区和频道不再单放榜单入口。
+    var hasStatsPage: Bool { self == .nba || self == .cba }
+
     var usesDailyScoreboard: Bool { self == .mlb || self == .ncaa }
     var usesESPN: Bool { self == .nfl || usesDailyScoreboard }
 
@@ -132,7 +135,8 @@ nonisolated enum SportsLeague: String, CaseIterable, Identifiable, Sendable {
         case 176: .cuba
         case 298: .wnba
         case 475: .wcba
-        case 184, 185, 187...193, 482, 571, 808, 853, 854: .epl
+        // 184 足球话题区、185 足球场、482 国际足球资讯是综合区，不归到某一个联赛。
+        case 187...193, 571, 808, 853, 854: .epl
         case 195...199, 468: .spain
         case 202...206, 852: .italy
         case 207...209: .germany
