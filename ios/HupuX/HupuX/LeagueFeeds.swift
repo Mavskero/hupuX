@@ -5,6 +5,8 @@ actor LeagueFeeds {
     static let shared = LeagueFeeds()
     private let session: URLSession
     private var tables: [SportsLeague: (Date, Standings)] = [:]
+    private var playerTables: [SportsLeague: (Date, [LeaguePlayerCategory])] = [:]
+    private var rankings: [String: (Date, [LeaguePlayerLeader])] = [:]
 
     private init() {
         let config = URLSessionConfiguration.ephemeral
@@ -89,6 +91,42 @@ actor LeagueFeeds {
         return result
     }
 
+    /// 球员单项目录。懂球帝的名次要按单项再取（见 `ranking`），其余来源一次给全。
+    func players(for league: SportsLeague, refresh: Bool) async throws -> [LeaguePlayerCategory] {
+        if !refresh, let (time, saved) = playerTables[league], Date().timeIntervalSince(time) < 180 { return saved }
+        let result: [LeaguePlayerCategory]
+        if let id = league.dataID {
+            let page = try await get(URL(string: "https://m.dongqiudi.com/stat/\(id)/rankingTeam")!)
+            guard let index = try LeagueData.playerIndex(page, id: id) else { throw LeagueError.unavailable }
+            result = try LeagueData.playerCategories(await get(index))
+        } else {
+            switch league {
+            case .nfl, .mlb, .ncaa:
+                let url = URL(string: "https://site.api.espn.com/apis/site/v3/sports/\(AmericanLeagues.path(league))/leaders")!
+                result = try AmericanLeagues.leaders(await get(url), league: league)
+            case .lol, .lpl, .lck:
+                let query = league == .lol ? "" : "?c=" + league.id
+                result = try EsportsTables.players(await html("https://leggends.lol/zh/stats/players/" + query))
+            case .pubg:
+                let root = "https://cn.pubgesports.com/esports"
+                guard let tournament = EsportsTables.tournament(try await html(root)) else { throw LeagueError.unavailable }
+                result = try EsportsTables.battleRoyalePlayers(await html("\(root)/tournament/\(tournament)/stats?scope=finals"))
+            default: throw LeagueError.unavailable
+            }
+        }
+        try Task.checkCancellation()
+        playerTables[league] = (.now, result)
+        return result
+    }
+
+    func ranking(_ address: String, refresh: Bool) async throws -> [LeaguePlayerLeader] {
+        if !refresh, let (time, saved) = rankings[address], Date().timeIntervalSince(time) < 180 { return saved }
+        guard let url = URL(string: address) else { throw LeagueError.invalidResponse }
+        let result = try LeagueData.players(await get(url))
+        rankings[address] = (.now, result)
+        return result
+    }
+
     private func counterStrike() async throws -> Standings {
         let repo = "ValveSoftware/counter-strike_regional_standings"
         let year = Calendar(identifier: .gregorian).component(.year, from: Date())
@@ -162,6 +200,40 @@ nonisolated enum EsportsTables {
         }
         guard !groups.isEmpty else { throw LeagueError.unavailable }
         return Standings(source: "LEGGENDS", groups: groups)
+    }
+
+    private static func leaderboard(_ name: String, _ rows: [(name: String, team: String, detail: String, text: String)]) -> LeaguePlayerCategory? {
+        func number(_ text: String) -> Double { Double(text.filter { $0.isNumber || $0 == "." }) ?? 0 }
+        let top = rows.enumerated().sorted {
+            let a = number($0.element.text), b = number($1.element.text)
+            return a == b ? $0.offset < $1.offset : a > b
+        }.prefix(10).map(\.element)
+        guard !top.isEmpty else { return nil }
+        return LeaguePlayerCategory(id: name, name: name, players: top.enumerated().map { index, row in
+            LeaguePlayerLeader(id: "\(index)-" + row.name, rank: top.firstIndex { $0.text == row.text }! + 1,
+                               playerName: row.name, teamName: row.team, value: row.text, detailLine: row.detail)
+        })
+    }
+
+    /// 选手数据表：第 5 列起依次是局数、胜率、KDA、参团率、分均补刀、伤害、经济、视野。
+    static func players(_ html: String) throws -> [LeaguePlayerCategory] {
+        guard let table = tables(html).first(where: { $0.contains("KDA") && $0.contains("参团率") }) else { throw LeagueError.unavailable }
+        let players = rows(table).map { $0.map(plain) }.filter { $0.count == 12 && Int($0[0]) != nil }
+        let result = [("KDA", 6), ("分均伤害", 9), ("参团率", 7), ("分均补刀", 8), ("分均经济", 10), ("分均视野", 11), ("胜率", 5)].compactMap { name, column in
+            leaderboard(name, players.map { ($0[1], $0[2], "\($0[3]) · \($0[4]) 局", $0[column]) })
+        }
+        guard !result.isEmpty else { throw LeagueError.unavailable }
+        return result
+    }
+
+    static func battleRoyalePlayers(_ html: String) throws -> [LeaguePlayerCategory] {
+        guard let table = tables(html).first(where: { $0.contains("选手") && $0.contains("伤害") }) else { throw LeagueError.unavailable }
+        let players = rows(table).map { $0.map(plain) }.filter { $0.count == 6 && Int($0[2]) != nil }
+        let result = [("淘汰", 3), ("伤害", 4), ("助攻", 5)].compactMap { name, column in
+            leaderboard(name, players.map { ($0[0], $0[1], "\($0[2]) 局", $0[column]) })
+        }
+        guard !result.isEmpty else { throw LeagueError.unavailable }
+        return result
     }
 
     static func power(_ html: String) throws -> Standings {

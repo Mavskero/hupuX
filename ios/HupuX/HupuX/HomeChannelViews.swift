@@ -126,7 +126,9 @@ struct HomeMatchCardSection: View {
                     }
                 }
 
-                if let scheduleTag = bundle.scheduleTag, let league = SportsLeague(rawValue: scheduleTag.businessId) {
+                // 国际足球、英雄联盟的比分卡混着几个联赛，没有能对上的单一赛程页，用下面的赛程按钮进。
+                if channel != .fifa, channel != .lol,
+                   let scheduleTag = bundle.scheduleTag, let league = SportsLeague(rawValue: scheduleTag.businessId) {
                     Divider()
                         .opacity(0.45)
                         .padding(.horizontal, 16)
@@ -354,46 +356,36 @@ struct HomeShortcutRow: View {
     let channel: HomeChannel
     @State private var favoriteStore = FavoriteTeamStore.shared
     let onOpenSchedule: (HomeScheduleRoute) -> Void
-    let onOpenStats: (String, String) -> Void
+    let onOpenStats: (LeagueStatsRoute) -> Void
     let onOpenZone: (Int32, String) -> Void
     let onPickFavoriteTeam: (String) -> Void
 
     var body: some View {
         if let league = channel.sportsLeague {
             HStack(spacing: 0) {
-                let first: SportsLeague = channel == .lol ? .lpl : league
-                let title = channel == .fifa || channel == .lol ? first.label + "赛程" : "赛程"
-                shortcutButton(title: title, icon: "calendar", tint: Color(hex: 0xF06A2E)) {
-                    onOpenSchedule(HomeScheduleRoute(league: first))
-                }
-                if channel == .fifa || channel == .lol {
-                    let second: SportsLeague = channel == .fifa ? .ucl : .lck
-                    shortcutButton(title: second.label + "赛程", icon: "flag.checkered", tint: Color(hex: 0x1B59C8)) {
-                        onOpenSchedule(HomeScheduleRoute(league: second))
+                // 国际足球和英雄联盟各放两个联赛，按钮写明是哪一个。
+                let leagues: [SportsLeague] = channel == .fifa ? [.epl, .ucl] : channel == .lol ? [.lpl, .lck] : [league]
+                ForEach(leagues) { item in
+                    shortcutButton(title: (leagues.count > 1 ? item.label : "") + "赛程",
+                                   icon: "calendar", tint: Color(hex: item == leagues[0] ? 0xF06A2E : 0x1B59C8)) {
+                        onOpenSchedule(HomeScheduleRoute(league: item))
                     }
                 }
-                // NBA、CBA 的榜单在「数据」里，不单放入口。
-                if !first.hasStatsPage {
-                    let several = channel == .fifa || channel == .lol
-                    shortcutButton(title: (several ? first.label : "") + first.tableTitle, icon: "trophy.fill", tint: Theme.red) {
-                        onOpenSchedule(HomeScheduleRoute(league: first, section: .standings))
+                if channel == .nba || channel == .cba { favoriteTeamButton(league: league.id) }
+                ForEach(leagues) { item in
+                    shortcutButton(title: (leagues.count > 1 ? item.label : "") + "数据",
+                                   icon: "chart.bar.fill", tint: Color(hex: item == leagues[0] ? 0x16B4C8 : 0x6A5AE0)) {
+                        onOpenStats(LeagueStatsRoute(league: item))
                     }
                 }
-                switch channel {
-                case .nba, .cba:
-                    favoriteTeamButton(league: league.id)
-                    shortcutButton(title: "数据", icon: "chart.bar.fill", tint: Color(hex: 0x16B4C8)) {
-                        onOpenStats(league.id, league.label + " 数据")
-                    }
-                case .fifa:
-                    shortcutButton(title: "足球话题", icon: "bubble.left.and.bubble.right.fill", tint: Color(hex: 0x16B4C8)) {
+                if channel == .fifa {
+                    shortcutButton(title: "足球话题", icon: "bubble.left.and.bubble.right.fill", tint: Theme.red) {
                         onOpenZone(184, "足球话题区")
                     }
-                case .lol:
-                    shortcutButton(title: "LOL 专区", icon: "gamecontroller.fill", tint: Color(hex: 0x16B4C8)) {
+                } else if channel == .lol {
+                    shortcutButton(title: "LOL 专区", icon: "gamecontroller.fill", tint: Theme.red) {
                         onOpenZone(85, "英雄联盟")
                     }
-                default: EmptyView()
                 }
             }
             .padding(.vertical, 12)
@@ -589,340 +581,6 @@ struct HomeNewsRow: View {
         if diff < 86400 { return "\(diff / 3600)小时前" }
         if diff < 86400 * 30 { return "\(diff / 86400)天前" }
         return nil
-    }
-}
-
-// MARK: - 联赛数据榜（球队战绩排行 + 球员数据榜）
-
-struct LeagueStatsView: View {
-    @Environment(AppRouter.self) private var router
-    let league: String
-    let title: String
-
-    @State private var data: LeagueStatsData?
-    @State private var loading = true
-    @State private var errorText: String?
-    @State private var mode = 0 // 0 球队榜, 1 球员榜
-    @State private var selectedPlayerCatIdx = 0
-    /// 各单项的前 10 名，选中时才取；取到之前先显示概览里的前 5 名。
-    @State private var topPlayers: [String: [LeaguePlayerLeader]] = [:]
-    @State private var topPlayersFailed: Set<String> = []
-    @State private var selectedTeamStatIdx = 0
-
-    var body: some View {
-        VStack(spacing: 0) {
-            Picker("数据维度", selection: $mode) {
-                Text(league == "cba" ? "积分榜" : "战绩榜").tag(0)
-                if league == "cba" { Text("球队单项").tag(2) }
-                Text("球员数据").tag(1)
-            }
-            .pickerStyle(.segmented)
-            .padding(.horizontal, 14)
-            .padding(.vertical, 10)
-            .background(Theme.cardBg)
-
-            Divider().opacity(0.35)
-
-            if mode == 0 && league == "cba" {
-                LeagueStandingsView(league: .cba)
-            } else if let data {
-                ScrollView {
-                    VStack(spacing: 12) {
-                        if mode != 1 {
-                            teamRankSection(data)
-                        } else {
-                            playerRankSection(data)
-                        }
-                    }
-                    .padding(14)
-                }
-                .hupuRefreshable { await load(force: true) }
-            } else if loading {
-                ProgressView("加载数据榜…")
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else {
-                VStack(spacing: 12) {
-                    Text(errorText ?? "加载失败")
-                        .font(Theme.font(14))
-                        .foregroundStyle(Theme.textSecondary)
-                    Button("重试") { Task { await load(force: true) } }
-                        .foregroundStyle(Theme.red)
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-            }
-        }
-        .background(Theme.appBg)
-        .navigationTitle(title)
-        .navigationBarTitleDisplayMode(.inline)
-        .detailTabBarVisibility()
-        .task { await load(force: false) }
-    }
-
-    @ViewBuilder
-    private func teamRankSection(_ data: LeagueStatsData) -> some View {
-        if !data.standings.isEmpty {
-            ForEach(data.standings) { group in
-                VStack(alignment: .leading, spacing: 0) {
-                    Text(group.name)
-                        .font(Theme.font(14, weight: .bold))
-                        .foregroundStyle(Theme.textPrimary)
-                        .padding(.horizontal, 10)
-                        .padding(.top, 12)
-                        .padding(.bottom, 8)
-
-                    HStack(spacing: 4) {
-                        Text("排名 / 球队").frame(maxWidth: .infinity, alignment: .leading)
-                        Text("胜-负").frame(width: 46, alignment: .trailing)
-                        Text("胜率").frame(width: 44, alignment: .trailing)
-                        Text("胜差").frame(width: 32, alignment: .trailing)
-                        Text("近况").frame(width: 42, alignment: .trailing)
-                    }
-                    .font(Theme.font(11, weight: .semibold))
-                    .lineLimit(1).minimumScaleFactor(0.75)
-                    .foregroundStyle(Theme.textTertiary)
-                    .padding(.horizontal, 10)
-                    .padding(.bottom, 6)
-
-                    ForEach(Array(group.teams.enumerated()), id: \.element.id) { idx, team in
-                        if idx > 0 { Divider().opacity(0.4).padding(.leading, 14) }
-                        standingRow(team)
-                    }
-                }
-                .padding(.bottom, 6)
-                .background(Theme.cardBg, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-            }
-        } else if !data.teamStatCategories.isEmpty {
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
-                    ForEach(Array(data.teamStatCategories.enumerated()), id: \.element.id) { idx, cat in
-                        Button {
-                            selectedTeamStatIdx = idx
-                        } label: {
-                            Text(cat.name)
-                                .font(Theme.font(13, weight: selectedTeamStatIdx == idx ? .bold : .regular))
-                                .foregroundStyle(selectedTeamStatIdx == idx ? .white : Theme.textSecondary)
-                                .padding(.horizontal, 12)
-                                .padding(.vertical, 6)
-                                .background(selectedTeamStatIdx == idx ? Theme.red : Theme.cardBg, in: Capsule())
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
-            }
-            .frame(height: 36)
-
-            let cat = data.teamStatCategories[min(selectedTeamStatIdx, data.teamStatCategories.count - 1)]
-            VStack(spacing: 0) {
-                ForEach(Array(cat.teams.enumerated()), id: \.element.id) { idx, t in
-                    if idx > 0 { Divider().opacity(0.4).padding(.leading, 14) }
-                    Button {
-                        if let topicId = TeamZoneService.topicId(forTeamId: t.teamId) {
-                            router.push(ZoneRoute(topicId: topicId, name: t.teamName))
-                        }
-                    } label: {
-                        HStack(spacing: 10) {
-                            Text("\(t.rank)")
-                                .font(Theme.font(14, weight: .bold).monospacedDigit())
-                                .foregroundStyle(t.rank <= 3 ? Theme.red : Theme.textTertiary)
-                                .frame(width: 24)
-                            HomeTeamLogo(url: t.logo, size: 26)
-                            Text(t.teamName)
-                                .font(Theme.font(14, weight: .medium))
-                                .foregroundStyle(Theme.textPrimary)
-                            Spacer()
-                            Text(t.value)
-                                .font(Theme.font(15, weight: .bold).monospacedDigit())
-                                .foregroundStyle(Theme.textPrimary)
-                        }
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 10)
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                }
-            }
-            .background(Theme.cardBg, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-        } else {
-            Text("暂无球队排行数据")
-                .font(Theme.font(14))
-                .foregroundStyle(Theme.textTertiary)
-                .padding(.top, 40)
-        }
-    }
-
-    private func standingRow(_ team: LeagueStandingTeam) -> some View {
-        let topicId = TeamZoneService.topicId(forTeamId: team.teamId)
-        return Button {
-            if let topicId {
-                router.push(ZoneRoute(topicId: topicId, name: "\(team.teamName)专区"))
-            }
-        } label: {
-            HStack(spacing: 4) {
-                Text("\(team.rank)")
-                    .font(Theme.font(13, weight: .bold).monospacedDigit())
-                    .foregroundStyle(team.rank <= 6 ? Theme.red : (team.rank <= 10 ? Theme.textPrimary : Theme.textTertiary))
-                    .frame(width: 18, alignment: .leading)
-                HomeTeamLogo(url: team.logo, size: 22)
-                Text(team.teamName)
-                    .font(Theme.font(13, weight: .medium))
-                    .foregroundStyle(Theme.textPrimary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                Text("\(team.won)-\(team.lost)")
-                    .font(Theme.font(13, weight: .semibold).monospacedDigit())
-                    .foregroundStyle(Theme.textPrimary)
-                    .frame(width: 46, alignment: .trailing)
-                Text(team.winRate)
-                    .font(Theme.font(12).monospacedDigit())
-                    .foregroundStyle(Theme.textSecondary)
-                    .frame(width: 44, alignment: .trailing)
-                Text(team.gb)
-                    .font(Theme.font(12).monospacedDigit())
-                    .foregroundStyle(Theme.textSecondary)
-                    .frame(width: 32, alignment: .trailing)
-                Text(team.streak)
-                    .font(Theme.font(11))
-                    .foregroundStyle(team.streak.contains("胜") ? Theme.red : Theme.textTertiary)
-                    .frame(width: 42, alignment: .trailing)
-            }
-            .lineLimit(1).minimumScaleFactor(0.75)
-            .padding(.horizontal, 10)
-            .padding(.vertical, 9)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .disabled(topicId == nil)
-    }
-
-    @ViewBuilder
-    private func playerRankSection(_ data: LeagueStatsData) -> some View {
-        if data.playerCategories.isEmpty {
-            Text("暂无球员数据")
-                .font(Theme.font(14))
-                .foregroundStyle(Theme.textTertiary)
-                .padding(.top, 40)
-        } else {
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
-                    ForEach(Array(data.playerCategories.enumerated()), id: \.element.id) { idx, cat in
-                        Button {
-                            selectedPlayerCatIdx = idx
-                        } label: {
-                            Text(cat.name)
-                                .font(Theme.font(13, weight: selectedPlayerCatIdx == idx ? .bold : .regular))
-                                .foregroundStyle(selectedPlayerCatIdx == idx ? .white : Theme.textSecondary)
-                                .padding(.horizontal, 12)
-                                .padding(.vertical, 6)
-                                .background(selectedPlayerCatIdx == idx ? Theme.red : Theme.cardBg, in: Capsule())
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
-            }
-            .frame(height: 36)
-
-            let cat = data.playerCategories[min(selectedPlayerCatIdx, data.playerCategories.count - 1)]
-            let players = topPlayers[cat.id] ?? cat.players
-            VStack(spacing: 0) {
-                ForEach(Array(players.enumerated()), id: \.element.id) { idx, p in
-                    if idx > 0 { Divider().opacity(0.4).padding(.leading, 14) }
-                    Button {
-                        guard !p.playerId.isEmpty else { return }
-                        router.push(PlayerRoute(
-                            playerId: p.playerId,
-                            name: p.playerName,
-                            league: data.league.uppercased(),
-                            avatar: p.photo,
-                            teamName: p.teamName
-                        ))
-                    } label: {
-                        HStack(spacing: 10) {
-                            Text("\(p.rank)")
-                                .font(Theme.font(14, weight: .bold).monospacedDigit())
-                                .foregroundStyle(p.rank <= 3 ? Theme.red : Theme.textTertiary)
-                                .frame(width: 24)
-
-                            PlayerHeadshot(url: p.photo, size: 34)
-
-                            VStack(alignment: .leading, spacing: 2) {
-                                HStack(spacing: 6) {
-                                    Text(p.playerName)
-                                        .font(Theme.font(14, weight: .semibold))
-                                        .foregroundStyle(Theme.textPrimary)
-                                    if !p.teamName.isEmpty {
-                                        Text(p.teamName)
-                                            .font(Theme.font(11))
-                                            .foregroundStyle(Theme.textTertiary)
-                                    }
-                                }
-                                if !p.detailLine.isEmpty {
-                                    Text(p.detailLine)
-                                        .font(Theme.font(11))
-                                        .foregroundStyle(Theme.textSecondary)
-                                }
-                            }
-
-                            Spacer()
-
-                            Text(p.value)
-                                .font(Theme.font(16, weight: .heavy).monospacedDigit())
-                                .foregroundStyle(Theme.textPrimary)
-
-                            if !p.playerId.isEmpty {
-                                Image(systemName: "chevron.right")
-                                    .font(.system(size: 11, weight: .semibold))
-                                    .foregroundStyle(Theme.textTertiary.opacity(0.65))
-                            }
-                        }
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 10)
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(p.playerId.isEmpty)
-                }
-                if topPlayers[cat.id] == nil {
-                    Group {
-                        if topPlayersFailed.contains(cat.id) {
-                            Button("第 6–10 名加载失败，点此重试") { Task { await loadTopPlayers(cat) } }
-                                .font(Theme.font(12)).foregroundStyle(Theme.red)
-                        } else {
-                            ProgressView()
-                        }
-                    }
-                    .frame(maxWidth: .infinity, minHeight: 44)
-                }
-            }
-            .background(Theme.cardBg, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-            .task(id: cat) { await loadTopPlayers(cat) }
-        }
-    }
-
-    private func loadTopPlayers(_ category: LeaguePlayerCategory, force: Bool = false) async {
-        guard force || topPlayers[category.id] == nil else { return }
-        topPlayersFailed.remove(category.id)
-        do {
-            topPlayers[category.id] = try await LeagueStatsService.shared.topPlayers(category, forceRefresh: force)
-        } catch {
-            if !Task.isCancelled { topPlayersFailed.insert(category.id) }
-        }
-    }
-
-    private func load(force: Bool) async {
-        if data == nil { loading = true }
-        errorText = nil
-        do {
-            data = try await LeagueStatsService.shared.fetch(league: league, forceRefresh: force)
-            if force, let data {
-                // 刷新后其他单项下次选中再取，当前这项马上更新。
-                let current = data.playerCategories.indices.contains(selectedPlayerCatIdx)
-                    ? data.playerCategories[selectedPlayerCatIdx] : nil
-                topPlayers = topPlayers.filter { $0.key == current?.id }
-                if mode == 1, let current { await loadTopPlayers(current, force: true) }
-            }
-        } catch {
-            errorText = error.localizedDescription
-        }
-        loading = false
     }
 }
 

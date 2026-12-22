@@ -21,7 +21,6 @@ struct ScoreView: View {
     @Environment(AppRouter.self) private var router
     @State private var tabSettings = ScoreTabSettings.shared
     @State private var tag: SportsLeague = ScoreTabSettings.shared.visibleTags.first ?? .nba
-    @State private var section: LeagueSection = .schedule
     @State private var choices = LeagueChoices()
 
     private var visibleTags: [SportsLeague] { tabSettings.visibleTags }
@@ -31,6 +30,15 @@ struct ScoreView: View {
             let detailOpen = layout == .split && router.hasDetail(.score)
             VStack(spacing: 0) {
                 RedTitleBar("评分", safeAreaEdges: layout.headerSafeAreaEdges(detailOpen: detailOpen)) {
+                    // 这里只放赛程和评分，当前赛事的榜单、球员单项在「数据」页。
+                    Button { router.show(LeagueStatsRoute(league: tag)) } label: {
+                        Label("数据", systemImage: "chart.bar.fill")
+                            .font(Theme.font(13, weight: .semibold)).foregroundStyle(.white)
+                            .padding(.horizontal, 12).padding(.vertical, 5)
+                            .background(.white.opacity(0.18), in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(tag.label + "数据")
                     if layout == .compact {
                         Button { router.show(SettingsRoute()) } label: {
                             Image(systemName: "slider.horizontal.3")
@@ -42,7 +50,7 @@ struct ScoreView: View {
                 }
                 .splitColumnWidth()
                 if layout == .compact { tagBar }
-                LeagueContent(league: tag, section: $section, choices: choices)
+                LeagueScheduleContent(league: tag, choices: choices)
             }
             .background(Theme.appBg)
         } sidebar: { expanded in

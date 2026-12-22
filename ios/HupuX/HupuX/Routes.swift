@@ -14,11 +14,9 @@ struct PostRoute: Hashable {
 }
 struct ZoneRoute: Hashable { let topicId: Int32; let name: String }
 struct TopicRoute: Hashable { let tagId: Int64; let name: String }
-struct HomeScheduleRoute: Hashable {
-    let league: SportsLeague
-    var section: LeagueSection = .schedule
-}
-struct LeagueStatsRoute: Hashable { let league: String; let title: String }
+/// 单个赛事的赛程（只有赛程）和数据（只有榜单和球员单项），两页互不包含。
+struct HomeScheduleRoute: Hashable { let league: SportsLeague }
+struct LeagueStatsRoute: Hashable { let league: SportsLeague }
 struct SettingsRoute: Hashable {}
 
 struct PlayerRoute: Hashable {
@@ -150,9 +148,9 @@ struct AppRouteView: View {
             TopicDetailView(tagId: r.tagId, name: r.name)
                 .id(r.tagId)
         case .homeSchedule(let r):
-            HomeLeagueScheduleView(route: r).id(r)
+            HomeLeagueScheduleView(league: r.league).id(r)
         case .leagueStats(let r):
-            LeagueStatsView(league: r.league, title: r.title)
+            LeagueStatsView(league: r.league)
                 .id(r.league)
         case .settings:
             SettingsView()
@@ -190,8 +188,8 @@ extension View {
             .navigationDestination(for: PostRoute.self) { AppRouteView(route: .post($0)).listColumnInsets() }
             .navigationDestination(for: ZoneRoute.self) { ZoneDetailView(topicId: $0.topicId, name: $0.name).id($0.topicId).listColumnInsets() }
             .navigationDestination(for: TopicRoute.self) { TopicDetailView(tagId: $0.tagId, name: $0.name).id($0.tagId).listColumnInsets() }
-            .navigationDestination(for: HomeScheduleRoute.self) { HomeLeagueScheduleView(route: $0).id($0).listColumnInsets() }
-            .navigationDestination(for: LeagueStatsRoute.self) { LeagueStatsView(league: $0.league, title: $0.title).id($0.league).listColumnInsets() }
+            .navigationDestination(for: HomeScheduleRoute.self) { HomeLeagueScheduleView(league: $0.league).id($0).listColumnInsets() }
+            .navigationDestination(for: LeagueStatsRoute.self) { LeagueStatsView(league: $0.league).id($0.league).listColumnInsets() }
             .navigationDestination(for: SettingsRoute.self) { _ in SettingsView().listColumnInsets() }
             .navigationDestination(for: SubRepliesRoute.self) { SubRepliesView(route: $0).listColumnInsets() }
             .navigationDestination(for: ProfileRoute.self) { AppRouteView(route: .profile($0)).listColumnInsets() }

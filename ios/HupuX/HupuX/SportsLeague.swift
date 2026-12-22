@@ -81,8 +81,13 @@ nonisolated enum SportsLeague: String, CaseIterable, Identifiable, Sendable {
         }
     }
 
-    /// 有「数据」页的赛事：榜单并在「数据」里，专区和频道不再单放榜单入口。
-    var hasStatsPage: Bool { self == .nba || self == .cba }
+    /// 「数据」里有没有球员单项榜。网球的世界排名本身就是球员榜；其余没有的是还没有公开数据来源。
+    var hasPlayerStats: Bool {
+        switch self {
+        case .nba, .cba, .wnba, .wcba, .ncaa, .nfl, .mlb, .lol, .lpl, .lck, .pubg: true
+        default: sportCategory == "足球"
+        }
+    }
 
     var usesDailyScoreboard: Bool { self == .mlb || self == .ncaa }
     var usesESPN: Bool { self == .nfl || usesDailyScoreboard }
@@ -162,5 +167,3 @@ nonisolated enum SportsLeague: String, CaseIterable, Identifiable, Sendable {
         }
     }
 }
-
-nonisolated enum LeagueSection: Hashable { case schedule, standings }

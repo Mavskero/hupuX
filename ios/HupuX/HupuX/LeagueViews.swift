@@ -1,7 +1,7 @@
 import SwiftUI
 import Shared
 
-/// 专区里的赛程和榜单入口，只对应本专区的赛事。
+/// 专区里的赛程和数据入口，只对应本专区的赛事。
 struct ZoneLeagueLinks: View {
     @Environment(AppRouter.self) private var router
     let league: SportsLeague
@@ -13,15 +13,7 @@ struct ZoneLeagueLinks: View {
             Spacer(minLength: 4)
             link("赛程", icon: "calendar") { router.push(HomeScheduleRoute(league: league)) }
             Divider().frame(height: 14)
-            if league.hasStatsPage {
-                link("数据", icon: "chart.bar.fill") {
-                    router.push(LeagueStatsRoute(league: league.id, title: league.label + " 数据"))
-                }
-            } else {
-                link(league.tableTitle, icon: "trophy.fill") {
-                    router.push(HomeScheduleRoute(league: league, section: .standings))
-                }
-            }
+            link("数据", icon: "chart.bar.fill") { router.push(LeagueStatsRoute(league: league)) }
         }
         .padding(.leading, 14).padding(.trailing, 4)
         .background(Theme.cardBg, in: RoundedRectangle(cornerRadius: 12))
@@ -40,62 +32,39 @@ struct ZoneLeagueLinks: View {
     }
 }
 
-/// 单个赛事的赛程和榜单，不能切到别的赛事（要看其他赛事走「评分」页）。
+/// 单个赛事的赛程页，不含榜单，也不能切到别的赛事（要看其他赛事走「评分」页）。
 struct HomeLeagueScheduleView: View {
     let league: SportsLeague
-    @State private var section: LeagueSection
     @State private var choices = LeagueChoices()
 
-    init(route: HomeScheduleRoute) {
-        league = route.league
-        _section = State(initialValue: route.section)
-    }
-
     var body: some View {
-        LeagueContent(league: league, section: $section, choices: choices, showsStandings: !league.hasStatsPage)
-            .navigationTitle(league.hasStatsPage ? league.label + " 赛程" : league.label)
+        LeagueScheduleContent(league: league, choices: choices)
+            .navigationTitle(league.label + " 赛程")
             .navigationBarTitleDisplayMode(.inline)
             .detailTabBarVisibility()
             .background(Theme.appBg)
     }
 }
 
-/// 仅在当前赛事页面内保留切换前选择的比赛日、轮次和分组。
+/// 仅在当前赛事页面内保留切换前选择的比赛日和轮次。
 final class LeagueChoices {
-    var groups: [SportsLeague: Int] = [:]
     var rounds: [SportsLeague: LeagueRound] = [:]
     var days: [String: String] = [:]
 }
 
-struct LeagueContent: View {
+struct LeagueScheduleContent: View {
     let league: SportsLeague
-    @Binding var section: LeagueSection
     let choices: LeagueChoices
-    var showsStandings = true
 
     var body: some View {
-        VStack(spacing: 0) {
-            if showsStandings {
-                Picker("赛事信息", selection: $section) {
-                    Text("赛程").tag(LeagueSection.schedule)
-                    Text(league.tableTitle).tag(LeagueSection.standings)
-                }
-                .pickerStyle(.segmented)
-                .padding(.horizontal, 14).padding(.vertical, 8)
-                .background(Theme.cardBg)
-                .splitColumnWidth()
+        Group {
+            if let tag = MatchTag.entries.first(where: { $0.businessId == league.id }) {
+                HupuScheduleView(tag: tag, choices: choices)
+            } else {
+                LeagueFixturesView(league: league, choices: choices).splitColumnWidth()
             }
-            Group {
-                if showsStandings, section == .standings {
-                    LeagueStandingsView(league: league, choices: choices).splitColumnWidth()
-                } else if let tag = MatchTag.entries.first(where: { $0.businessId == league.id }) {
-                    HupuScheduleView(tag: tag, choices: choices)
-                } else {
-                    LeagueFixturesView(league: league, choices: choices).splitColumnWidth()
-                }
-            }
-            .id(league)
         }
+        .id(league)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }
 }
@@ -201,17 +170,6 @@ struct LeagueEmptyState: View {
 private enum LeagueTables {
     static func load(_ league: SportsLeague, refresh: Bool) async throws -> Standings {
         switch league {
-        case .nba:
-            let stats = try await LeagueStatsService.shared.fetch(league: "nba", forceRefresh: refresh)
-            let groups = stats.standings.map { group in
-                let teams = group.teams.map {
-                    StandingRow(rank: String($0.rank), name: $0.teamName, logo: $0.logo,
-                                values: ["\($0.won)/\($0.lost)", $0.winRate, $0.gb, $0.streak], teamID: $0.teamId)
-                }
-                return StandingGroup(title: group.name, columns: ["胜/负", "胜率", "胜差", "近况"], rows: teams)
-            }
-            guard !groups.isEmpty else { throw LeagueError.unavailable }
-            return Standings(source: "虎扑", groups: groups)
         case .cuba, .kog:
             let tag: MatchTag = league == .cuba ? .cuba : .kog
             let data = try await HupuScheduleStore.get(tag, refresh: refresh)
@@ -233,7 +191,6 @@ private enum LeagueTables {
 struct LeagueStandingsView: View {
     @Environment(AppRouter.self) private var router
     let league: SportsLeague
-    var choices: LeagueChoices?
     @State private var standings: Standings?
     @State private var selected = 0
     @State private var error: String?
@@ -243,10 +200,7 @@ struct LeagueStandingsView: View {
             if let standings, standings.groups.indices.contains(selected) {
                 let group = standings.groups[selected]
                 if standings.groups.count > 1 {
-                    LeagueFilters(labels: standings.groups.map(\.title), index: selected) {
-                        selected = $0
-                        choices?.groups[league] = $0
-                    }
+                    LeagueFilters(labels: standings.groups.map(\.title), index: selected) { selected = $0 }
                 }
                 HStack {
                     if standings.groups.count == 1 { Text(group.title).foregroundStyle(Theme.textSecondary) }
@@ -293,8 +247,7 @@ struct LeagueStandingsView: View {
         do {
             let result = try await LeagueTables.load(league, refresh: refresh)
             try Task.checkCancellation()
-            let index = choices?.groups[league] ?? selected
-            selected = result.groups.indices.contains(index) ? index : 0
+            if !result.groups.indices.contains(selected) { selected = 0 }
             standings = result
         } catch {
             if !Task.isCancelled { self.error = error.localizedDescription }

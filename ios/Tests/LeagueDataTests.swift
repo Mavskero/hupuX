@@ -10,7 +10,7 @@ struct LeagueDataTests {
         precondition(SportsLeague.forZone(1, name: "步行街主干道") == nil)
         precondition(SportsLeague.forZone(184, name: "足球话题区") == nil)
         precondition(SportsLeague.forZone(188, name: "曼联专区") == .epl)
-        precondition(SportsLeague.nba.hasStatsPage && !SportsLeague.epl.hasStatsPage)
+        precondition(SportsLeague.csl.hasPlayerStats && !SportsLeague.kog.hasPlayerStats)
         precondition(SportsLeague.asiaCup.sportCategory == "篮球")
         precondition(SportsLeague.asianFootball.sportCategory == "足球")
         try groups()
@@ -18,6 +18,7 @@ struct LeagueDataTests {
         try collegeBasketball()
         try esports()
         try results()
+        try players()
         print("League data tests passed")
     }
 
@@ -117,6 +118,40 @@ struct LeagueDataTests {
             _ = try EsportsTables.regional(html, league: .lck)
             preconditionFailure("Expected no LCK results")
         } catch LeagueError.unavailable {}
+    }
+
+    static func players() throws {
+        let base = "https://sport-data.dongqiudi.com/soccer/biz/data/"
+        let page = Data("""
+        <script>window.__INITIAL_STATE__={"statListStore":{"statInfo":{"id":3,"sub_tabs":[
+          {"title":"球员榜","url":"\(base)ranking/person?season_id=9"}]}}};(function(){})()</script>
+        """.utf8)
+        let address = try LeagueData.playerIndex(page, id: 3)
+        precondition(address?.query == "season_id=9")
+        let index = Data("""
+        {"content":{"data":[{"name":"红牌","url":"\(base)person_ranking?type=red_cards"},
+          {"name":"射手榜","url":"\(base)person_ranking?type=goals"},
+          {"name":"助攻榜","url":"https://example.org/person_ranking"},{"name":"触球","url":"\(base)person_ranking?type=x"}]}}
+        """.utf8)
+        let names = try LeagueData.playerCategories(index).map(\.name)
+        precondition(names == ["射手榜", "红牌"])
+        let rows = (1...12).map { #"{"rank":"\#($0)","count":"\#(20 - $0)","person_id":"\#($0)","person_name":"球员\#($0)","team_name":"甲队"}"# }
+        let top = try LeagueData.players(Data(#"{"content":{"data":[\#(rows.joined(separator: ","))]}}"#.utf8))
+        precondition(top.count == 10 && top[9].playerName == "球员10" && top[0].value == "19")
+
+        let espn = Data("""
+        {"leaders":{"categories":[{"name":"avg","leaders":[
+          {"value":0.31569,"athlete":{"displayName":"A"},"team":{"shortDisplayName":"X"}},
+          {"value":0.31561,"athlete":{"displayName":"B"}},{"value":0.3,"athlete":{"displayName":"C"}}]}]}}
+        """.utf8)
+        let batting = try AmericanLeagues.leaders(espn, league: .mlb)[0]
+        precondition(batting.name == "打击率" && batting.players.map(\.rank) == [1, 1, 3] && batting.players[0].value == "0.316")
+
+        func line(_ n: Int, _ name: String, _ kda: String) -> String {
+            "<tr>" + ["\(n)", name, "AB", "中单", "40", "60%", kda, "70%", "9.1", "700", "440", "1.2"].map { "<td>\($0)</td>" }.joined() + "</tr>"
+        }
+        let lol = try EsportsTables.players("<table><tr><th>KDA</th><th>参团率</th></tr>\(line(1, "甲", "4.10"))\(line(2, "乙", "10.20"))</table>")
+        precondition(lol[0].name == "KDA" && lol[0].players.map(\.playerName) == ["乙", "甲"])
     }
 
     static func results() throws {

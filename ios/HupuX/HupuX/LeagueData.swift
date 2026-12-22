@@ -19,6 +19,27 @@ nonisolated struct Standings: Sendable {
     let groups: [StandingGroup]
 }
 
+/// 球员单项榜的一行。没有虎扑编号（playerId 为空）的不能点进球员页。
+nonisolated struct LeaguePlayerLeader: Identifiable, Hashable, Sendable {
+    let id: String
+    var playerId = ""
+    let rank: Int
+    let playerName: String
+    var photo = ""
+    var teamName = ""
+    let value: String
+    var detailLine = ""
+}
+
+nonisolated struct LeaguePlayerCategory: Identifiable, Hashable, Sendable {
+    let id: String
+    let name: String
+    /// 已有的名次：虎扑概览只给前 5 名，懂球帝的目录不带名次，其余来源一次给全。
+    let players: [LeaguePlayerLeader]
+    /// 前 10 名要另外取时的地址：虎扑是查询参数，懂球帝是完整链接。
+    var query = ""
+}
+
 nonisolated struct LeagueRound: Sendable, Hashable {
     let name: String
     let url: URL
@@ -114,6 +135,51 @@ nonisolated enum LeagueData {
         groups.removeAll { $0.rows.isEmpty }
         guard !groups.isEmpty else { throw LeagueError.unavailable }
         return Standings(source: ["懂球帝", season].filter { !$0.isEmpty }.joined(separator: " · "), groups: groups)
+    }
+
+    // 接口有四十多个单项，只列常看的，按这个顺序显示。
+    private static let footballStats = [
+        "射手榜", "助攻榜", "评分", "射门", "射正", "创造进球机会", "关键传球", "成功过人", "抢断", "拦截", "解围",
+        "争顶成功", "扑救", "黄牌", "红牌", "身价"
+    ]
+    private static let basketballStats = [
+        "得分", "篮板", "助攻", "抢断", "盖帽", "投篮命中率", "三分命中率", "场均三分命中", "罚球命中率", "两双", "出场时间", "失误"
+    ]
+
+    private static func ranking(_ address: String, path: String) -> URL? {
+        guard let url = URL(string: address), url.scheme == "https", url.host == "sport-data.dongqiudi.com",
+              url.path == "/soccer/biz/data/" + path, url.user == nil, url.port == nil else { return nil }
+        return url
+    }
+
+    /// 赛事页里「球员榜」目录的地址（带当前赛季编号），没有球员榜的赛事返回 nil。
+    static func playerIndex(_ data: Data, id: Int) throws -> URL? {
+        let tab = try store(data, id: id).object("statInfo").objects("sub_tabs").first { $0.string("title") == "球员榜" }
+        return tab.flatMap { ranking($0.string("url"), path: "ranking/person") }
+    }
+
+    static func playerCategories(_ data: Data) throws -> [LeaguePlayerCategory] {
+        guard let root = try JSONSerialization.jsonObject(with: data) as? Fields else { throw LeagueError.invalidResponse }
+        let items = root.object("content").objects("data")
+        let playerStats = items.contains { $0.string("name") == "射手榜" } ? footballStats : basketballStats
+        let found = items.compactMap { item -> LeaguePlayerCategory? in
+            guard playerStats.contains(item.string("name")),
+                  let url = ranking(item.string("url"), path: "person_ranking") else { return nil }
+            return LeaguePlayerCategory(id: item.string("name"), name: item.string("name"), players: [], query: url.absoluteString)
+        }
+        guard !found.isEmpty else { throw LeagueError.unavailable }
+        return found.sorted { playerStats.firstIndex(of: $0.name)! < playerStats.firstIndex(of: $1.name)! }
+    }
+
+    static func players(_ data: Data) throws -> [LeaguePlayerLeader] {
+        guard let root = try JSONSerialization.jsonObject(with: data) as? Fields,
+              root["content"] is Fields else { throw LeagueError.invalidResponse }
+        return root.object("content").objects("data").prefix(10).enumerated().compactMap { index, row in
+            guard !row.string("person_name").isEmpty else { return nil }
+            return LeaguePlayerLeader(id: "\(index)-" + row.string("person_id"), rank: Int(row.string("rank")) ?? index + 1,
+                                      playerName: row.string("person_name"), photo: row.string("person_logo"),
+                                      teamName: row.string("team_name"), value: row.string("count"))
+        }
     }
 
     private static func football(_ name: String, teams: [Fields]) -> StandingGroup {
@@ -244,6 +310,48 @@ nonisolated enum AmericanLeagues {
         guard !groups.isEmpty else { throw LeagueError.unavailable }
         let season = root.objects("children").first?.object("standings").string("seasonDisplayName") ?? ""
         return Standings(source: "ESPN · \(season) 常规赛 · 按胜率", groups: groups)
+    }
+
+    private static func leaderNames(_ league: SportsLeague) -> [(key: String, name: String, format: String)] {
+        switch league {
+        case .nfl: [
+            ("passingYards", "传球码数", "%.0f"), ("passingTouchdowns", "传球达阵", "%.0f"),
+            ("rushingYards", "冲球码数", "%.0f"), ("rushingTouchdowns", "冲球达阵", "%.0f"),
+            ("receivingYards", "接球码数", "%.0f"), ("receivingTouchdowns", "接球达阵", "%.0f"),
+            ("receptions", "接球次数", "%.0f"), ("quarterbackRating", "四分卫评分", "%.1f"),
+            ("totalTackles", "擒抱", "%.0f"), ("sacks", "擒杀", "%.1f"), ("interceptions", "抄截", "%.0f")]
+        case .mlb: [
+            ("homeRuns", "全垒打", "%.0f"), ("avg", "打击率", "%.3f"), ("RBIs", "打点", "%.0f"), ("hits", "安打", "%.0f"),
+            ("runs", "得分", "%.0f"), ("stolenBases", "盗垒", "%.0f"), ("OPS", "OPS", "%.3f"), ("ERA", "防御率", "%.2f"),
+            ("wins", "胜投", "%.0f"), ("strikeouts", "三振", "%.0f"), ("saves", "救援", "%.0f"), ("WHIP", "WHIP", "%.2f")]
+        default: [
+            ("pointsPerGame", "得分", "%.1f"), ("reboundsPerGame", "篮板", "%.1f"), ("assistsPerGame", "助攻", "%.1f"),
+            ("stealsPerGame", "抢断", "%.1f"), ("blocksPerGame", "盖帽", "%.1f"), ("fieldGoalPercentage", "投篮命中率", "%.1f%%"),
+            ("3PointsMadePerGame", "场均三分命中", "%.1f"), ("doubleDouble", "两双", "%.0f"), ("minutesPerGame", "出场时间", "%.1f")]
+        }
+    }
+
+    static func leaders(_ data: Data, league: SportsLeague) throws -> [LeaguePlayerCategory] {
+        guard let root = try JSONSerialization.jsonObject(with: data) as? Fields else { throw LeagueError.invalidResponse }
+        let source = root.object("leaders").objects("categories")
+        let result = leaderNames(league).compactMap { key, name, format -> LeaguePlayerCategory? in
+            guard let items = source.first(where: { $0.string("name") == key })?.objects("leaders") else { return nil }
+            let rows: [(String, Double, Fields)] = items.compactMap {
+                let player = $0.object("athlete").string("displayName")
+                guard let value = ($0["value"] as? NSNumber)?.doubleValue, !player.isEmpty else { return nil }
+                return (player, value, $0)
+            }
+            let texts = rows.map { String(format: format, $0.1) }
+            let players = rows.prefix(10).enumerated().map { index, row in
+                // 显示值相同的并列。
+                LeaguePlayerLeader(id: "\(index)-" + row.0, rank: texts.firstIndex(of: texts[index])! + 1, playerName: row.0,
+                                   photo: row.2.object("athlete").object("headshot").string("href"),
+                                   teamName: row.2.object("team").string("shortDisplayName"), value: texts[index])
+            }
+            return players.isEmpty ? nil : LeaguePlayerCategory(id: name, name: name, players: players)
+        }
+        guard !result.isEmpty else { throw LeagueError.unavailable }
+        return result
     }
 
     static func gameDay(_ date: Date, league: SportsLeague) -> LeagueRound {

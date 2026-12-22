@@ -586,9 +586,7 @@ struct HomeView: View {
                             isWideUnsplit: isWideUnsplit,
                             store: store,
                             onOpenSchedule: { router.show($0, on: .home) },
-                            onOpenStats: { league, title in
-                                router.show(LeagueStatsRoute(league: league, title: title), on: .home)
-                            },
+                            onOpenStats: { router.show($0, on: .home) },
                             onOpenZone: { topicId, name in
                                 router.show(ZoneRoute(topicId: topicId, name: name), on: .home)
                             },
@@ -733,7 +731,7 @@ private struct HomeChannelPage: View {
     let isWideUnsplit: Bool
     let store: HomeChannelStore
     let onOpenSchedule: (HomeScheduleRoute) -> Void
-    let onOpenStats: (String, String) -> Void
+    let onOpenStats: (LeagueStatsRoute) -> Void
     let onOpenZone: (Int32, String) -> Void
     let onPickFavoriteTeam: (String) -> Void
 

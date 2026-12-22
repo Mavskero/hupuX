@@ -886,25 +886,6 @@ nonisolated struct LeagueStandingGroup: Identifiable, Hashable, Sendable {
     let teams: [LeagueStandingTeam]
 }
 
-nonisolated struct LeaguePlayerLeader: Identifiable, Hashable, Sendable {
-    let id: String
-    let playerId: String
-    let rank: Int
-    let playerName: String
-    let photo: String
-    let teamName: String
-    let value: String
-    let detailLine: String
-}
-
-nonisolated struct LeaguePlayerCategory: Identifiable, Hashable, Sendable {
-    let id: String
-    let name: String
-    let players: [LeaguePlayerLeader]
-    /// 完整榜单接口的查询参数（概览只给前 5 名）。
-    var query = ""
-}
-
 nonisolated struct LeagueTeamStatLeader: Identifiable, Hashable, Sendable {
     let id: String
     let rank: Int

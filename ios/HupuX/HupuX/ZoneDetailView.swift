@@ -84,10 +84,9 @@ struct ZoneDetailView: View {
         TeamZoneService.target(for: topicId) != nil
     }
 
+    /// 球队专区有自己的「赛程」「数据」栏，不再叠一行联赛的同名入口。
     private var sportsLeague: SportsLeague? {
-        if let target = TeamZoneService.target(for: topicId) {
-            return SportsLeague(rawValue: target.league)
-        }
+        if isTeamZone { return nil }
         return SportsLeague.forZone(topicId, name: resolvedName)
     }
 
