@@ -175,6 +175,7 @@ struct MatchDetailView: View {
                     .padding(.vertical, 12)
                     .readableDetail()
                 }
+                .scrollToTopOnTabChange(activeTab)
                 .refreshable { await load(isRefresh: true) }
             } else {
                 VStack(spacing: 12) {

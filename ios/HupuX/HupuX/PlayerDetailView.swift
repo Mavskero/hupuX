@@ -168,6 +168,7 @@ struct PlayerDetailView: View {
                 }
             }
         }
+        .scrollToTopOnTabChange(activeTab)
         .hupuRefreshable { await refreshCurrent() }
         .ignoresSafeArea(.container, edges: layout == .compact ? [] : .top)
         .background(Theme.appBg)

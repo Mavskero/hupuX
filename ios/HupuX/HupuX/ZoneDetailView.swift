@@ -175,6 +175,7 @@ struct ZoneDetailView: View {
             }
             .splitCardScrollContent()
         }
+        .scrollToTopOnTabChange(activeTab)
         .clipped()
         .hupuRefreshable { await refreshAll() }
         .background(Theme.appBg)
