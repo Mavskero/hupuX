@@ -175,14 +175,9 @@ struct ZoneDetailView: View {
             }
             .splitCardScrollContent()
         }
-        .scrollToTopOnTabChange(activeTab)
-        .clipped()
+        .swipeableTabs(availableTabs, selection: $activeTab, offset: $tabDragOffset)
         .hupuRefreshable { await refreshAll() }
         .background(Theme.appBg)
-        .background {
-            ZoneTabSwipe(tabs: availableTabs, selection: $activeTab, offset: $tabDragOffset)
-        }
-        .disableContentPopGesture(availableTabs.count > 1)
         .overlay(alignment: .bottomTrailing) {
             if activeTab == .forum && Deps.shared.cookieStorage.isLoggedIn {
                 Button { showNewPost = true } label: {
@@ -462,7 +457,7 @@ struct ZoneDetailView: View {
     }
 }
 
-// 发现分类和球队专区共用方向判定与切页阈值。手势挂在静止的滚动区域，只有列表内容跟手移动。
+// 比赛详情、发现分类和球队专区共用方向判定与切页阈值。手势挂在静止的滚动区域，只有列表内容跟手移动。
 struct ZoneTabSwipe<Tab: Equatable>: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let tabs: [Tab]
@@ -493,10 +488,11 @@ struct ZoneTabSwipe<Tab: Equatable>: View {
             withAnimation(.smooth(duration: 0.18)) { offset = 0 }
             return
         }
-        // UIPanGestureRecognizer 触发前已经走过约 8~10pt 死区，所以这里阈值放低以匹配真实拇指轻滑
-        let threshold = min(44, max(24, width * 0.11))
-        let goNext = (dx <= -threshold && velocityX < 200) || (dx < -8 && velocityX <= -200)
-        let goPrev = (dx >= threshold && velocityX > -200) || (dx > 8 && velocityX >= 200)
+        // 从落指点计算全程位移；快速轻扫仍需有明确的横向移动。
+        let isFlick = abs(velocityX) >= 200 && dx * velocityX > 0
+        let threshold: CGFloat = isFlick ? 22 : min(44, max(24, width * 0.11))
+        let goNext = dx <= -threshold && velocityX < 200
+        let goPrev = dx >= threshold && velocityX > -200
 
         if goNext, idx < tabs.count - 1 {
             commitTabSwitch(to: tabs[idx + 1], incomingFromRight: true, width: width)
@@ -558,6 +554,7 @@ private struct ZoneTabSwipeInstaller: UIViewRepresentable {
         private weak var hostView: UIView?
         private weak var ownerVC: UIViewController?
         private weak var startTouchView: UIView?
+        private var touchStartX: CGFloat = 0
         private lazy var pan: UIPanGestureRecognizer = {
             let p = UIPanGestureRecognizer(target: self, action: #selector(handlePan(_:)))
             p.delegate = self
@@ -639,7 +636,8 @@ private struct ZoneTabSwipeInstaller: UIViewRepresentable {
         @objc private func handlePan(_ gesture: UIPanGestureRecognizer) {
             guard let host = hostView else { return }
             let width = max(1, bounds.width > 1 ? bounds.width : host.bounds.width)
-            let dx = gesture.translation(in: host).x
+            // UIKit 开始识别拖动前会扣掉一段距离，直接用落指点才能识别短滑。
+            let dx = gesture.location(in: host).x - touchStartX
             switch gesture.state {
             case .began, .changed:
                 onChanged?(dx, width)
@@ -690,7 +688,17 @@ private struct ZoneTabSwipeInstaller: UIViewRepresentable {
             }
 
             startTouchView = touch.view
+            touchStartX = touch.location(in: hostView).x
             return true
+        }
+
+        // 侧栏可能占用滚动视图的一部分宽度，筛选条即使比 bounds 窄也仍能横滚。
+        private func horizontalRange(in scroll: UIScrollView) -> ClosedRange<CGFloat>? {
+            let inset = scroll.adjustedContentInset
+            let minX = -inset.left
+            let maxX = scroll.contentSize.width - scroll.bounds.width + inset.right
+            guard maxX > minX + 2 else { return nil }
+            return minX...maxX
         }
 
         override func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
@@ -714,12 +722,9 @@ private struct ZoneTabSwipeInstaller: UIViewRepresentable {
                 if let scroll = v as? UIScrollView,
                    scroll.isScrollEnabled,
                    !scroll.alwaysBounceVertical,
-                   scroll.contentSize.width > scroll.bounds.width + 2 {
-                    let inset = scroll.adjustedContentInset
-                    let minX = -inset.left
-                    let maxX = max(minX, scroll.contentSize.width - scroll.bounds.width + inset.right)
-                    if dx < 0, scroll.contentOffset.x < maxX - 2 { return false }
-                    if dx > 0, scroll.contentOffset.x > minX + 2 { return false }
+                   let range = horizontalRange(in: scroll) {
+                    if dx < 0, scroll.contentOffset.x < range.upperBound - 2 { return false }
+                    if dx > 0, scroll.contentOffset.x > range.lowerBound + 2 { return false }
                 }
                 cur = v.superview
             }
@@ -748,7 +753,7 @@ private struct ZoneTabSwipeInstaller: UIViewRepresentable {
                   let scroll = otherGestureRecognizer.view as? UIScrollView,
                   otherGestureRecognizer === scroll.panGestureRecognizer,
                   scroll.isDescendant(of: host),
-                  (scroll.alwaysBounceVertical || scroll.contentSize.width <= scroll.bounds.width + 2) else {
+                  (scroll.alwaysBounceVertical || horizontalRange(in: scroll) == nil) else {
                 return false
             }
             return true

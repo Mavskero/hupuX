@@ -46,6 +46,7 @@ struct MatchDetailView: View {
     @State private var errorText: String?
 
     @State private var activeTab: MatchSection = .stats
+    @State private var tabDragOffset: CGFloat = 0
     @State private var selectedBoxTeam = 0         // 0 = 左侧球队, 1 = 右侧球队
     @State private var showAllTeamStats = false
     @State private var showDnpPlayers = false
@@ -155,27 +156,21 @@ struct MatchDetailView: View {
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
             } else if let d = detail {
+                let tabs = availableTabs
                 ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 12) {
+                    // 从长表格底部横滑时，切页和回到顶部需要在同一轮布局中完成。
+                    VStack(alignment: .leading, spacing: 12) {
                         matchHeaderCard(d)
-                        if availableTabs.count > 1 {
+                        if tabs.count > 1 {
                             sectionTabBar
                         }
-                        switch activeTab {
-                        case .stats:
-                            statsSection(d)
-                        case .ratings:
-                            ratingsSection(d)
-                        case .report:
-                            if let report = d.battleReport {
-                                reportSection(report)
-                            }
-                        }
+                        sectionContent(d)
+                            .offset(x: tabDragOffset)
                     }
                     .padding(.vertical, 12)
                     .readableDetail()
                 }
-                .scrollToTopOnTabChange(activeTab)
+                .swipeableTabs(tabs, selection: $activeTab, offset: $tabDragOffset)
                 .refreshable { await load(isRefresh: true) }
             } else {
                 VStack(spacing: 12) {
@@ -461,6 +456,20 @@ struct MatchDetailView: View {
 
     // MARK: - 分段 Tab（统计 / 虎扑评分 / 战报）
 
+    @ViewBuilder
+    private func sectionContent(_ d: MatchDetailData) -> some View {
+        switch activeTab {
+        case .stats:
+            statsSection(d)
+        case .ratings:
+            ratingsSection(d)
+        case .report:
+            if let report = d.battleReport {
+                reportSection(report)
+            }
+        }
+    }
+
     private var sectionTabBar: some View {
         HStack(spacing: 8) {
             ForEach(availableTabs, id: \.self) { tab in
@@ -476,6 +485,7 @@ struct MatchDetailView: View {
                         .background(selected ? Theme.red : Theme.cardBg, in: Capsule())
                 }
                 .buttonStyle(.plain)
+                .accessibilityAddTraits(selected ? .isSelected : [])
             }
         }
         .padding(.horizontal, 16)
