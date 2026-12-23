@@ -25,38 +25,46 @@ final class HomeChannelStore {
 
     var selectedChannel: HomeChannel = .nba {
         didSet {
-            if oldValue != selectedChannel { currentPosition = nil }
+            guard oldValue != selectedChannel else { return }
+            scrollAnchors[oldValue] = nil
+            if oldValue == .hot { hotAnchor = nil }
+            // Clearing an item ID alone leaves the offset in a mounted ScrollView.
+            // Reset only the old page, keeping the horizontal pager and data alive.
+            scrollGeneration[oldValue, default: 0] += 1
         }
     }
 
-    // A nil item ID releases an anchor but doesn't move a mounted scroll view.
-    // Give every other page an explicit top edge, including already loaded neighbours.
-    private var currentPosition: ScrollPosition?
-    private var refreshingToTop: Set<HomeChannel> = []
+    private(set) var scrollGeneration: [HomeChannel: Int] = [:]
+    private(set) var scrollAnchors: [HomeChannel: String] = [:]
+    private(set) var hotAnchor: Int64?
 
-    func positionBinding(_ channel: HomeChannel) -> Binding<ScrollPosition> {
+    /// Channels being refreshed: their lists go to the top, so new items show instead of
+    /// being held above the remembered item.
+    private(set) var refreshingToTop: Set<HomeChannel> = []
+
+    func anchorBinding(_ channel: HomeChannel) -> Binding<String?> {
         Binding {
-            if self.selectedChannel == channel, let position = self.currentPosition {
-                return position
-            }
-            return channel == .hot
-                ? ScrollPosition(idType: Int64.self, edge: .top)
-                : ScrollPosition(idType: String.self, edge: .top)
+            self.scrollAnchors[channel]
         } set: { value in
-            // Ignore late writes from a page that is leaving the viewport.
             guard self.selectedChannel == channel, !self.refreshingToTop.contains(channel) else { return }
-            self.currentPosition = value
+            self.scrollAnchors[channel] = value
         }
     }
 
-    func anchor<ID: Hashable & Sendable>(for channel: HomeChannel) -> ID? {
-        guard selectedChannel == channel else { return nil }
-        return currentPosition?.viewID(type: ID.self)
+    var hotAnchorBinding: Binding<Int64?> {
+        Binding {
+            self.hotAnchor
+        } set: { value in
+            guard self.selectedChannel == .hot, !self.refreshingToTop.contains(.hot) else { return }
+            self.hotAnchor = value
+        }
     }
 
+    /// Runs a refresh of `channel` with its list let go to the top.
     func refreshToTop(_ channel: HomeChannel, _ work: () async -> Void) async {
         refreshingToTop.insert(channel)
-        if selectedChannel == channel { currentPosition = nil }
+        scrollAnchors[channel] = nil
+        if channel == .hot { hotAnchor = nil }
         await work()
         try? await Task.sleep(for: .milliseconds(300))
         refreshingToTop.remove(channel)
@@ -751,6 +759,7 @@ private struct HomeChannelPage: View {
                 newsChannelPage
             }
         }
+        .id(store.scrollGeneration[channel, default: 0])
         // 外屏的资讯是一行行白底列表，侧边安全区也用白底接上，看起来是一整块。
         .background(layout == .compact ? Theme.cardBg : Theme.appBg, ignoresSafeAreaEdges: .all)
     }
@@ -834,7 +843,7 @@ private struct HomeChannelPage: View {
                                 items: state.items,
                                 id: { _, item in item.id },
                                 route: { PostRoute(tid: $0.tid).appRoute },
-                                scrollTo: store.anchor(for: channel)
+                                scrollTo: store.scrollAnchors[channel]
                             ) { idx, item in
                                 TabRouteLink(value: PostRoute(tid: item.tid)) {
                                     HomeNewsRow(item: item, cardStyle: true)
@@ -891,7 +900,7 @@ private struct HomeChannelPage: View {
                 }
                 .splitCardScrollContent()
             }
-            .scrollPosition(store.positionBinding(channel))
+            .scrollPosition(id: store.anchorBinding(channel))
             .hupuRefreshable {
                 await store.refreshToTop(channel) { await store.refresh(channel) }
             }
@@ -941,7 +950,7 @@ private struct HomeChannelPage: View {
                         items: store.recommendPosts,
                         id: { _, post in post.tid },
                         route: { PostRoute(tid: $0.tid).appRoute },
-                        scrollTo: store.anchor(for: channel)
+                        scrollTo: store.scrollAnchors[channel]
                     ) { idx, post in
                         TabRouteLink(value: PostRoute(tid: post.tid)) {
                             PostRow(post: post)
@@ -988,7 +997,7 @@ private struct HomeChannelPage: View {
                 }
                 .splitCardScrollContent()
             }
-            .scrollPosition(store.positionBinding(channel))
+            .scrollPosition(id: store.anchorBinding(channel))
             .hupuRefreshable {
                 await store.refreshToTop(channel) { await store.refreshRecommend() }
             }
@@ -1023,7 +1032,7 @@ private struct HomeChannelPage: View {
                         id: { _, item in item.tagId },
                         spacing: 8,
                         route: { TopicRoute(tagId: $0.tagId, name: $0.tagName).appRoute },
-                        scrollTo: store.anchor(for: channel)
+                        scrollTo: store.hotAnchor
                     ) { _, item in
                         TabRouteLink(value: TopicRoute(tagId: item.tagId, name: item.tagName)) {
                             hotRow(item)
@@ -1034,7 +1043,7 @@ private struct HomeChannelPage: View {
                 }
                 .splitCardScrollContent()
             }
-            .scrollPosition(store.positionBinding(channel))
+            .scrollPosition(id: store.hotAnchorBinding)
             .hupuRefreshable { await store.refreshToTop(.hot) { await store.loadHot() } }
         }
     }
@@ -1108,7 +1117,7 @@ private struct HomeChannelPage: View {
                         items: state.posts,
                         id: { _, post in post.tid },
                         route: { PostRoute(tid: $0.tid).appRoute },
-                        scrollTo: store.anchor(for: channel)
+                        scrollTo: store.scrollAnchors[channel]
                     ) { idx, post in
                         TabRouteLink(value: PostRoute(tid: post.tid)) {
                             PostRow(post: post)
@@ -1128,7 +1137,7 @@ private struct HomeChannelPage: View {
                 }
                 .splitCardScrollContent()
             }
-            .scrollPosition(store.positionBinding(channel))
+            .scrollPosition(id: store.anchorBinding(channel))
             .hupuRefreshable {
                 await store.refreshToTop(channel) { await store.loadPostChannel(channel, reset: true) }
             }
