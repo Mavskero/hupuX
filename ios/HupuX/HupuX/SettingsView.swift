@@ -42,6 +42,7 @@ struct SettingsView: View {
     @AppStorage(EdgeBackPreferences.widthKey(.inner, .right))
     private var innerRightWidth = EdgeBackPreferences.defaultWidth(.inner, .right)
     @AppStorage(EdgeBackPreferences.hapticsKey) private var edgeBackHaptics = true
+    @AppStorage(EdgeBackPreferences.successHapticsKey) private var edgeBackSuccessHaptics = true
     @AppStorage(EdgeBackPreferences.triggerKey) private var edgeBackTrigger = EdgeBackPreferences.defaultTrigger
     @AppStorage(EdgeBackPreferences.sidesKey) private var edgeBackSides = EdgeBackSides.both.rawValue
 
@@ -278,12 +279,13 @@ struct SettingsView: View {
                             .accessibilityValue("\(Int(edgeBackTrigger.rounded())) 点")
                     }
 
-                    HStack {
+                    VStack(spacing: 12) {
                         Toggle("到位时震动", isOn: $edgeBackHaptics)
-                            .font(Theme.font(14))
-                            .foregroundStyle(Theme.textPrimary)
-                            .tint(Theme.red)
+                        Toggle("返回成功时震动", isOn: $edgeBackSuccessHaptics)
                     }
+                    .font(Theme.font(14))
+                    .foregroundStyle(Theme.textPrimary)
+                    .tint(Theme.red)
 
                     Button("恢复默认宽度和距离") {
                         EdgeBackPreferences.resetWidths()

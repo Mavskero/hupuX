@@ -32,6 +32,7 @@ enum EdgeBackPreferences {
     /// screen. It stays the base the per-edge defaults start from.
     static let legacyWidthKey = "edgeBack.edgeWidth"
     static let hapticsKey = "edgeBack.haptics"
+    static let successHapticsKey = "edgeBack.successHaptics"
     static let sidesKey = "edgeBack.sides"
     static let defaultWidth: Double = 28
     static let widths: ClosedRange<Double> = 12...64
@@ -47,6 +48,7 @@ enum EdgeBackPreferences {
 
     static var enabled: Bool { UserDefaults.standard.object(forKey: enabledKey) as? Bool ?? true }
     static var haptics: Bool { UserDefaults.standard.object(forKey: hapticsKey) as? Bool ?? true }
+    static var successHaptics: Bool { UserDefaults.standard.object(forKey: successHapticsKey) as? Bool ?? true }
     static var sides: EdgeBackSides {
         UserDefaults.standard.string(forKey: sidesKey).flatMap(EdgeBackSides.init(rawValue:)) ?? .both
     }
@@ -327,18 +329,28 @@ final class EdgeBackTouchCounter: UIGestureRecognizer, UIGestureRecognizerDelega
         return found
     }
 
-    func perform(in window: UIWindow) {
+    /// A valid release can still be refused (for example, a sheet with an unsent draft).
+    func perform(in window: UIWindow, onSuccess: @escaping () -> Void) {
         switch self {
         case .refresh, .exit: break
         default: EdgeBackRoot.disarmExit()
         }
         switch self {
         case let .keyboard(responder):
-            responder.resignFirstResponder()
+            if responder.resignFirstResponder() { onSuccess() }
         case let .close(closable):
-            (closable as? EdgeBackClosable)?.edgeBackClose()
-        case let .pop(nav, _):
-            nav.popViewController(animated: true)
+            guard let target = closable as? EdgeBackClosable else { return }
+            target.edgeBackClose()
+            onSuccess()
+        case let .pop(nav, page):
+            guard nav.popViewController(animated: true) === page else { return }
+            if let transition = nav.transitionCoordinator {
+                transition.animate(alongsideTransition: nil) { context in
+                    if !context.isCancelled { onSuccess() }
+                }
+            } else {
+                onSuccess()
+            }
         case let .dismiss(controller):
             // Close it the way a pull-down does, so SwiftUI resets the state
             // that presented it.
@@ -346,19 +358,26 @@ final class EdgeBackTouchCounter: UIGestureRecognizer, UIGestureRecognizerDelega
             if let sheet { sheet.delegate?.presentationControllerWillDismiss?(sheet) }
             controller.dismiss(animated: true) {
                 if let sheet { sheet.delegate?.presentationControllerDidDismiss?(sheet) }
+                onSuccess()
             }
         case let .attemptDismiss(sheet):
             sheet.delegate?.presentationControllerDidAttemptToDismiss?(sheet)
         case .videoWindow:
-            EdgeBackMedia.closeFullScreenVideo(in: window)
+            EdgeBackMedia.closeFullScreenVideo(in: window, onSuccess: onSuccess)
         case let .player(player):
-            player.dismiss(animated: true)
+            player.dismiss(animated: true, completion: onSuccess)
         case .drawer:
-            EdgeBackRoot.closeDrawer?()
+            guard let closeDrawer = EdgeBackRoot.closeDrawer else { return }
+            closeDrawer()
+            onSuccess()
         case .detail:
-            EdgeBackRoot.closeDetail?()
+            guard let closeDetail = EdgeBackRoot.closeDetail else { return }
+            closeDetail()
+            onSuccess()
         case .home:
-            EdgeBackRoot.goHome?()
+            guard let goHome = EdgeBackRoot.goHome else { return }
+            goHome()
+            onSuccess()
         case .refresh:
             EdgeBackRoot.refreshHome?()
             EdgeBackRoot.exitArmedUntil = Date().addingTimeInterval(EdgeBackPolicy.exitWindow)
@@ -412,6 +431,7 @@ struct EdgeBackInstaller: UIViewRepresentable {
     private var indicator: EdgeBackIndicator?
     private var armed = false
     private let haptics = UIImpactFeedbackGenerator(style: .medium)
+    private let successHaptics = UIImpactFeedbackGenerator(style: .rigid)
 
     static func install(on window: UIWindow) {
         guard objc_getAssociatedObject(window, &key) == nil else { return }
@@ -495,7 +515,10 @@ struct EdgeBackInstaller: UIViewRepresentable {
             guard reached, window.windowScene?.activationState == .foregroundActive,
                   EdgeBackPreferences.direction(at: start, in: window) == pan.inward,
                   EdgeBackStep.resolve(in: window, at: start) == step else { return }
-            step.perform(in: window)
+            if EdgeBackPreferences.successHaptics { successHaptics.prepare() }
+            step.perform(in: window) { [successHaptics] in
+                if EdgeBackPreferences.successHaptics { successHaptics.impactOccurred() }
+            }
             if case .refresh = step { confirmRefresh() }
         case .cancelled, .failed:
             resetSwipe()
@@ -1225,15 +1248,24 @@ struct EdgeWidthSlider: View {
 
     static func register(_ webView: WKWebView) { webViews.add(webView) }
 
-    static func closeFullScreenVideo(in window: UIWindow) {
+    static func closeFullScreenVideo(in window: UIWindow, onSuccess: @escaping () -> Void) {
+        // Several web views can report completion for the same full-screen window.
+        var confirmed = false
+        let confirmOnce = {
+            guard !confirmed else { return }
+            confirmed = true
+            onSuccess()
+        }
         for webView in webViews.allObjects {
-            webView.closeAllMediaPresentations {}
+            webView.closeAllMediaPresentations {
+                if window.isHidden || window.windowScene == nil { confirmOnce() }
+            }
         }
         // A player controller shown in that window (not WebKit's): dismiss it.
         if let root = window.rootViewController {
             var top = root
             while let next = top.presentedViewController { top = next }
-            if top !== root { top.dismiss(animated: true) }
+            if top !== root { top.dismiss(animated: true, completion: confirmOnce) }
         }
     }
 
