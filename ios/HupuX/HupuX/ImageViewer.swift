@@ -126,17 +126,25 @@ struct ImageViewer: View {
             }
     }
 
+    // The window handles an enabled edge even when this simultaneous SwiftUI
+    // drag also receives the touch. Keep the image still and dismiss only once.
+    private func reservedForBack(_ value: DragGesture.Value) -> Bool {
+        guard let window = EdgeBackMedia.mainWindow else { return false }
+        return EdgeBackPreferences.direction(at: value.startLocation, in: window) != nil
+    }
+
     private func panGesture(width: CGFloat) -> some Gesture {
         DragGesture(minimumDistance: 12, coordinateSpace: .global)
             .notingSwipeTapGuard()
             .updating($dismissOffset) { value, state, transaction in
                 let translation = value.translation
-                guard scale <= 1.05, BackSwipe.isRightward(translation.width, translation.height) else { return }
+                guard scale <= 1.05, !reservedForBack(value),
+                      BackSwipe.isRightward(translation.width, translation.height) else { return }
                 transaction.animation = nil
                 if !reduceMotion { state = max(0, translation.width) }
             }
             .onChanged { value in
-                guard scale > 1.05 else { return }
+                guard scale > 1.05, !WindowEdgeBack.isDragging(in: EdgeBackMedia.mainWindow) else { return }
                 offset = CGSize(width: baseOffset.width + value.translation.width,
                                 height: baseOffset.height + value.translation.height)
             }
@@ -146,7 +154,7 @@ struct ImageViewer: View {
                     return
                 }
                 let translation = value.translation
-                if BackSwipe.isRightward(translation.width, translation.height),
+                if !reservedForBack(value), BackSwipe.isRightward(translation.width, translation.height),
                    BackSwipe.shouldFinish(distance: translation.width, speed: value.velocity.width, width: width) {
                     close()
                 }

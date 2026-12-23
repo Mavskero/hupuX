@@ -673,16 +673,7 @@ private struct ZoneTabSwipeInstaller: UIViewRepresentable {
             if let win = window {
                 let pt = touch.location(in: win)
                 if EdgeBackPreferences.enabled {
-                    let screen = EdgeBackScreen.of(win)
-                    if EdgeBackPolicy.direction(
-                        x: pt.x - win.bounds.minX,
-                        width: win.bounds.width,
-                        left: EdgeBackPreferences.width(screen, .left),
-                        right: EdgeBackPreferences.width(screen, .right),
-                        sides: EdgeBackPreferences.sides
-                    ) != nil {
-                        return false
-                    }
+                    if EdgeBackPreferences.direction(at: pt, in: win) != nil { return false }
                 } else if pt.x - win.bounds.minX <= 24 {
                     return false
                 }

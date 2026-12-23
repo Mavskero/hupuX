@@ -15,7 +15,7 @@ import UIKit.UIGestureRecognizerSubclass
 //   3. close the inner-portrait sidebar drawer;
 //   4. in the split layout, a swipe from the left edge closes the open
 //      detail; one from the right edge goes back one page in it;
-//   5. go back one page (the page slides away under the finger);
+//   5. go back one page after the finger lifts;
 //   6. on 发现 / 评分 / 搜索 / 我的, go to 首页;
 //   7. at the root of 首页, scroll the feed to the top and refresh it (a
 //      firmer tap), and for about 3 s after that one more swipe leaves the
@@ -62,7 +62,7 @@ enum EdgeBackPreferences {
     static func defaultWidth(_ screen: EdgeBackScreen, _ side: EdgeBackSide,
                              defaults: UserDefaults = .standard) -> Double {
         let base = (defaults.object(forKey: legacyWidthKey) as? NSNumber)?.doubleValue ?? defaultWidth
-        return EdgeBackWidths.defaultWidth(screen, side, base: clamped(base), clamp: clamped)
+        return EdgeBackWidths.defaultWidth(screen, side, base: clamped(base)) { clamped($0) }
     }
 
     static func width(_ screen: EdgeBackScreen, _ side: EdgeBackSide,
@@ -71,6 +71,14 @@ enum EdgeBackPreferences {
             return defaultWidth(screen, side, defaults: defaults)
         }
         return clamped(stored)
+    }
+
+    /// Share the window's edge strips with local drags, including a sheet narrower than the window.
+    @MainActor static func direction(at point: CGPoint, in window: UIWindow) -> CGFloat? {
+        guard enabled else { return nil }
+        let screen = EdgeBackScreen.of(window)
+        return EdgeBackPolicy.direction(x: point.x - window.bounds.minX, width: window.bounds.width,
+                                        left: width(screen, .left), right: width(screen, .right), sides: sides)
     }
 
     static func resetWidths(defaults: UserDefaults = .standard) {
@@ -138,12 +146,6 @@ enum EdgeBackPolicy {
     /// Far enough that letting go goes back, whatever the speed.
     static func armed(distance: CGFloat, width: CGFloat, trigger: CGFloat = defaultTrigger) -> Bool {
         distance >= threshold(width: width, trigger: trigger)
-    }
-
-    static func completes(distance: CGFloat, speed: CGFloat, width: CGFloat,
-                          trigger: CGFloat = defaultTrigger) -> Bool {
-        (distance >= threshold(width: width, trigger: trigger) && speed > -200)
-            || (distance >= min(24, trigger) && speed > 500)
     }
 }
 
@@ -235,71 +237,56 @@ final class EdgeBackTouchCounter: UIGestureRecognizer, UIGestureRecognizerDelega
     }
 }
 
-@MainActor enum EdgeBackStep {
+/// Resolve once at the start of the drag and again on release. Keep the original
+/// destination, including the exact page, so a swipe cannot pop a replacement.
+@MainActor enum EdgeBackStep: Equatable {
     case keyboard(UIResponder)
-    case close(EdgeBackClosable)
-    case pop(UINavigationController)
+    case close(UIViewController)
+    case pop(UINavigationController, UIViewController)
     case dismiss(UIViewController)
-    /// A sheet that refuses to close (an unsent draft) is asked, as a
-    /// pull-down asks it.
+    /// A sheet with an unsent draft is asked, as a pull-down asks it.
     case attemptDismiss(UIPresentationController)
-    case action(() -> Void)
-    case home(() -> Void)
-    case refresh(() -> Void)
-    case exit
-
-    var isPop: Bool {
-        if case .pop = self { return true }
-        return false
-    }
+    case videoWindow, player(UIViewController)
+    case drawer, detail, home, refresh, exit
 
     /// The step Back takes in `window` for a swipe that went down at `point`.
     static func resolve(in window: UIWindow, at point: CGPoint) -> EdgeBackStep? {
-        // A window other than the app's own is a full-screen video: Back closes it.
-        if let main = EdgeBackMedia.mainWindow, window !== main {
-            return .action { EdgeBackMedia.closeFullScreenVideo(in: window) }
-        }
-        if let player = EdgeBackMedia.presentedPlayer(in: window) {
-            return .action { player.dismiss(animated: true) }
-        }
         if let responder = UIResponder.edgeBackFirstResponder(), responder is UITextInput,
            let view = responder as? UIView, view.window === window {
             return .keyboard(responder)
         }
+        // WebKit presents full-screen video in a separate window.
+        if let main = EdgeBackMedia.mainWindow, window !== main { return .videoWindow }
+        if let player = EdgeBackMedia.presentedPlayer(in: window) { return .player(player) }
         guard let root = window.rootViewController else { return nil }
         var top = root
         while let next = top.presentedViewController, next.isBeingDismissed == false { top = next }
-        guard top.isBeingPresented == false, top.transitionCoordinator == nil,
+        guard !top.isBeingPresented, top.presentedViewController == nil, top.transitionCoordinator == nil,
               (top is UIAlertController) == false else { return nil }
-        if let closable = top as? EdgeBackClosable { return .close(closable) }
+        if top is EdgeBackClosable { return .close(top) }
 
-        if top === root, let closeDrawer = EdgeBackRoot.closeDrawer { return .action(closeDrawer) }
+        if top === root, EdgeBackRoot.closeDrawer != nil { return .drawer }
+        let stacks = visibleStacks(in: top)
+        // A stack in the middle of a write or transition must not fall through
+        // to closing its container, refreshing Home or exiting the app.
+        guard !stacks.contains(where: { EdgeBackSuspension.contains($0) || $0.transitionCoordinator != nil })
+        else { return nil }
+
         // Split layout with an open reading pane:
         // - left edge closes the reading pane immediately;
         // - right edge pops to the previous opened post/page inside the reading pane,
         //   or closes the reading pane when there is no previous post.
-        if top === root, let closeDetail = EdgeBackRoot.closeDetail {
-            let stacks = visibleStacks(in: top)
-            guard stacks.contains(where: EdgeBackSuspension.contains) == false else { return nil }
-            if point.x < window.bounds.midX {
-                return .action(closeDetail)
-            }
-            if let rightStack = stacks.max(by: { frame(of: $0, in: window).maxX < frame(of: $1, in: window).maxX }),
-               canPop(rightStack) {
-                return .pop(rightStack)
-            }
-            return .action(closeDetail)
+        if top === root, EdgeBackRoot.closeDetail != nil {
+            if point.x < window.bounds.midX { return .detail }
+            let right = stacks.max { frame(of: $0, in: window).maxX < frame(of: $1, in: window).maxX }
+            return right.flatMap(popStep) ?? .detail
         }
 
-        let stacks = visibleStacks(in: top)
-        // A stack in the middle of a write keeps the whole screen where it is.
-        guard stacks.contains(where: EdgeBackSuspension.contains) == false else { return nil }
-        let poppable = stacks.filter(canPop)
-        // The column the finger is in first; otherwise the rightmost (the
-        // open detail in the split layout).
+        // Prefer the touched column, then the rightmost stack that can pop.
+        let poppable = stacks.filter { popStep($0) != nil }
         if let stack = poppable.first(where: { frame(of: $0, in: window).contains(point) })
             ?? poppable.max(by: { frame(of: $0, in: window).maxX < frame(of: $1, in: window).maxX }) {
-            return .pop(stack)
+            return popStep(stack)
         }
 
         if top !== root {
@@ -310,17 +297,17 @@ final class EdgeBackTouchCounter: UIGestureRecognizer, UIGestureRecognizerDelega
             if top.isModalInPresentation { return nil }
             return .dismiss(top)
         }
-        if let home = EdgeBackRoot.goHome { return .home(home) }
+        if EdgeBackRoot.goHome != nil { return .home }
         if EdgeBackRoot.exitArmed { return .exit }
-        if let refresh = EdgeBackRoot.refreshHome { return .refresh(refresh) }
+        if EdgeBackRoot.refreshHome != nil { return .refresh }
         return nil
     }
 
-    private static func canPop(_ nav: UINavigationController) -> Bool {
+    private static func popStep(_ nav: UINavigationController) -> EdgeBackStep? {
         guard nav.viewControllers.count > 1, let top = nav.topViewController,
-              nav.visibleViewController === top, top.navigationItem.hidesBackButton == false,
-              nav.presentedViewController == nil, nav.transitionCoordinator == nil else { return false }
-        return true
+              nav.visibleViewController === top, !top.navigationItem.hidesBackButton,
+              nav.presentedViewController == nil, top.presentedViewController == nil else { return nil }
+        return .pop(nav, top)
     }
 
     private static func frame(of nav: UINavigationController, in window: UIWindow) -> CGRect {
@@ -340,7 +327,7 @@ final class EdgeBackTouchCounter: UIGestureRecognizer, UIGestureRecognizerDelega
         return found
     }
 
-    func perform() {
+    func perform(in window: UIWindow) {
         switch self {
         case .refresh, .exit: break
         default: EdgeBackRoot.disarmExit()
@@ -349,8 +336,8 @@ final class EdgeBackTouchCounter: UIGestureRecognizer, UIGestureRecognizerDelega
         case let .keyboard(responder):
             responder.resignFirstResponder()
         case let .close(closable):
-            closable.edgeBackClose()
-        case let .pop(nav):
+            (closable as? EdgeBackClosable)?.edgeBackClose()
+        case let .pop(nav, _):
             nav.popViewController(animated: true)
         case let .dismiss(controller):
             // Close it the way a pull-down does, so SwiftUI resets the state
@@ -362,13 +349,18 @@ final class EdgeBackTouchCounter: UIGestureRecognizer, UIGestureRecognizerDelega
             }
         case let .attemptDismiss(sheet):
             sheet.delegate?.presentationControllerDidAttemptToDismiss?(sheet)
-        case let .action(action):
-            action()
-        case let .home(action):
-            EdgeBackRoot.exitArmedUntil = nil
-            action()
-        case let .refresh(action):
-            action()
+        case .videoWindow:
+            EdgeBackMedia.closeFullScreenVideo(in: window)
+        case let .player(player):
+            player.dismiss(animated: true)
+        case .drawer:
+            EdgeBackRoot.closeDrawer?()
+        case .detail:
+            EdgeBackRoot.closeDetail?()
+        case .home:
+            EdgeBackRoot.goHome?()
+        case .refresh:
+            EdgeBackRoot.refreshHome?()
             EdgeBackRoot.exitArmedUntil = Date().addingTimeInterval(EdgeBackPolicy.exitWindow)
             EdgeBackRoot.exitArmedTouch = EdgeBackTouchCounter.count
         case .exit:
@@ -417,7 +409,6 @@ struct EdgeBackInstaller: UIViewRepresentable {
     private static var key: UInt8 = 0
     private weak var window: UIWindow?
     private var step: EdgeBackStep?
-    private var transition: EdgeBackPopTransition?
     private var indicator: EdgeBackIndicator?
     private var armed = false
     private let haptics = UIImpactFeedbackGenerator(style: .medium)
@@ -427,12 +418,28 @@ struct EdgeBackInstaller: UIViewRepresentable {
         let back = WindowEdgeBack(window: window)
         let pan = EdgeBackPan(
             canStart: { [weak back] point in back?.prepare(at: point) == true },
-            handle: { [weak back] pan in back?.drag(pan) }
+            handle: { [weak back] pan in back?.drag(pan) },
+            onReset: { [weak back] in back?.resetSwipe() }
         )
         window.addGestureRecognizer(pan)
         window.addGestureRecognizer(SwipeTapGuard())
         EdgeBackTouchCounter.install(on: window)
         objc_setAssociatedObject(window, &key, back, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+    }
+
+    private static func installed(in window: UIWindow?) -> WindowEdgeBack? {
+        guard let window else { return nil }
+        return objc_getAssociatedObject(window, &key) as? WindowEdgeBack
+    }
+
+    /// A zoomed image can still pan vertically from the strip until Back claims a horizontal drag.
+    static func isDragging(in window: UIWindow?) -> Bool {
+        installed(in: window)?.step != nil
+    }
+
+    /// SwiftUI can replace the route while reusing the very same hosting controller.
+    static func navigationChanged() {
+        installed(in: EdgeBackMedia.mainWindow)?.resetSwipe()
     }
 
     private init(window: UIWindow) { self.window = window }
@@ -457,55 +464,41 @@ struct EdgeBackInstaller: UIViewRepresentable {
     }
 
     private func prepare(at point: CGPoint) -> Bool {
-        // A pop whose transition ended without calling back would leave its
-        // driver behind and Back off for good: let it go.
-        if let transition, transition.isFinished { self.transition = nil }
-        guard transition == nil, let window else { return false }
+        guard let window, window.windowScene?.activationState == .foregroundActive else { return false }
         step = EdgeBackStep.resolve(in: window, at: point)
         return step != nil
     }
 
     private func drag(_ pan: EdgeBackPan) {
-        guard let host = pan.view else { return }
-        let width = host.bounds.width
-        let translation = pan.translation(in: host)
-        let distance = translation.x * pan.inward
-        switch pan.state {
-        case .began:
-            armed = false
+        guard let window, let start = pan.start else { resetSwipe(); return }
+        guard let step else { return }
+        let width = window.bounds.width
+        if pan.state == .began {
+            // UIPanGestureRecognizer normally discards the first few points of travel.
+            let point = pan.location(in: window)
+            pan.setTranslation(CGPoint(x: point.x - start.x, y: point.y - start.y), in: window)
             if EdgeBackPreferences.haptics { haptics.prepare() }
-            guard let step, let start = pan.start else { return }
-            if case let .pop(nav) = step, UIAccessibility.isReduceMotionEnabled == false {
-                let driver = EdgeBackPopTransition()
-                transition = driver
-                driver.begin(in: nav, fromRight: pan.inward < 0) { [weak self] in self?.transition = nil }
-            } else {
-                let arrow = EdgeBackIndicator(fromRight: pan.inward < 0, symbol: step.symbol)
-                host.addSubview(arrow)
-                arrow.place(edgeX: pan.inward > 0 ? 0 : width, y: start.y)
-                indicator = arrow
-            }
-        case .changed:
-            let nowArmed = EdgeBackPolicy.armed(distance: distance, width: width,
-                                                trigger: EdgeBackPreferences.trigger)
-            if nowArmed, armed == false, EdgeBackPreferences.haptics { haptics.impactOccurred() }
-            armed = nowArmed
-            transition?.update(min(1, max(0, distance / max(1, width))))
-            indicator?.update(distance: distance, armed: nowArmed)
+            let arrow = EdgeBackIndicator(fromRight: pan.inward < 0, symbol: step.symbol)
+            window.addSubview(arrow)
+            arrow.place(edgeX: pan.inward > 0 ? 0 : width, y: start.y)
+            indicator = arrow
+        }
+        let distance = pan.translation(in: window).x * pan.inward
+        let reached = EdgeBackPolicy.armed(distance: distance, width: width, trigger: EdgeBackPreferences.trigger)
+        switch pan.state {
+        case .began, .changed:
+            if reached, !armed, EdgeBackPreferences.haptics { haptics.impactOccurred() }
+            armed = reached
+            indicator?.update(distance: distance, armed: reached)
         case .ended:
-            let completed = EdgeBackPolicy.completes(
-                distance: distance, speed: pan.velocity(in: host).x * pan.inward, width: width,
-                trigger: EdgeBackPreferences.trigger)
-            if let transition {
-                transition.end(finish: completed)
-            } else if completed, let step {
-                step.perform()
-                if case .refresh = step { confirmRefresh() }
-            }
-            finishIndicator()
+            defer { resetSwipe() }
+            guard reached, window.windowScene?.activationState == .foregroundActive,
+                  EdgeBackPreferences.direction(at: start, in: window) == pan.inward,
+                  EdgeBackStep.resolve(in: window, at: start) == step else { return }
+            step.perform(in: window)
+            if case .refresh = step { confirmRefresh() }
         case .cancelled, .failed:
-            transition?.end(finish: false)
-            finishIndicator()
+            resetSwipe()
         default:
             break
         }
@@ -521,7 +514,7 @@ struct EdgeBackInstaller: UIViewRepresentable {
         }
     }
 
-    private func finishIndicator() {
+    private func resetSwipe() {
         indicator?.dismiss()
         indicator = nil
         step = nil
@@ -534,11 +527,14 @@ struct EdgeBackInstaller: UIViewRepresentable {
 private final class EdgeBackPan: UIPanGestureRecognizer, UIGestureRecognizerDelegate {
     private let canStart: (CGPoint) -> Bool
     private let handle: (EdgeBackPan) -> Void
+    private let onReset: () -> Void
     private(set) var inward: CGFloat = 1
     private(set) var start: CGPoint?
     private weak var startTouch: UITouch?
 
-    init(canStart: @escaping (CGPoint) -> Bool, handle: @escaping (EdgeBackPan) -> Void) {
+    init(canStart: @escaping (CGPoint) -> Bool, handle: @escaping (EdgeBackPan) -> Void,
+         onReset: @escaping () -> Void) {
+        self.onReset = onReset
         self.canStart = canStart
         self.handle = handle
         super.init(target: nil, action: nil)
@@ -557,6 +553,7 @@ private final class EdgeBackPan: UIPanGestureRecognizer, UIGestureRecognizerDele
 
     override func reset() {
         super.reset()
+        onReset()
         start = nil
         startTouch = nil
     }
@@ -571,17 +568,14 @@ private final class EdgeBackPan: UIPanGestureRecognizer, UIGestureRecognizerDele
     }
 
     private func direction(at point: CGPoint) -> CGFloat? {
-        guard let host = view else { return nil }
-        let screen = EdgeBackScreen.of(host as? UIWindow ?? host.window)
-        return EdgeBackPolicy.direction(
-            x: point.x - host.bounds.minX, width: host.bounds.width,
-            left: EdgeBackPreferences.width(screen, .left), right: EdgeBackPreferences.width(screen, .right),
-            sides: EdgeBackPreferences.sides)
+        guard let window = view as? UIWindow else { return nil }
+        return EdgeBackPreferences.direction(at: point, in: window)
     }
 
     func gestureRecognizer(_ gesture: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
-        guard EdgeBackPreferences.enabled, let host = view else { return false }
+        guard let host = view else { return false }
         if stale {
+            onReset()
             start = nil
             startTouch = nil
             if state != .possible {
@@ -626,110 +620,6 @@ private final class EdgeBackPan: UIPanGestureRecognizer, UIGestureRecognizerDele
         // the touch in the views, and SwipeTapGuard keeps a swipe from
         // ending as a tap.
         return other is UIPanGestureRecognizer
-    }
-}
-
-/// Drives a pop with the finger: the page slides off toward the side the
-/// finger moves to. The navigation controller's own delegate (SwiftUI's,
-/// which keeps the path binding in step) gets every other callback.
-@MainActor private final class EdgeBackPopTransition: NSObject, UINavigationControllerDelegate {
-    private let interaction = UIPercentDrivenInteractiveTransition()
-    private weak var original: UINavigationControllerDelegate?
-    private weak var nav: UINavigationController?
-    private var animator: EdgeBackSlideAnimator?
-    private(set) var isFinished = false
-
-    func begin(in nav: UINavigationController, fromRight: Bool, completion: @escaping () -> Void) {
-        self.nav = nav
-        original = nav.delegate
-        animator = EdgeBackSlideAnimator(fromRight: fromRight)
-        interaction.completionCurve = .easeOut
-        nav.delegate = self
-        let popped = nav.popViewController(animated: true)
-        let finish = { [weak self] in
-            guard let self else { return }
-            if let nav = self.nav, nav.delegate === self { nav.delegate = self.original }
-            self.isFinished = true
-            completion()
-        }
-        if popped != nil, let coordinator = nav.transitionCoordinator,
-           coordinator.animate(alongsideTransition: nil, completion: { _ in finish() }) {
-            return
-        }
-        finish()
-    }
-
-    func update(_ progress: CGFloat) { interaction.update(progress) }
-
-    func end(finish: Bool) {
-        if finish { interaction.finish() } else { interaction.cancel() }
-    }
-
-    override func responds(to selector: Selector!) -> Bool {
-        super.responds(to: selector) || original?.responds(to: selector) == true
-    }
-
-    override func forwardingTarget(for selector: Selector!) -> Any? {
-        if original?.responds(to: selector) == true { return original }
-        return super.forwardingTarget(for: selector)
-    }
-
-    func navigationController(_ nav: UINavigationController,
-                              animationControllerFor operation: UINavigationController.Operation,
-                              from fromVC: UIViewController,
-                              to toVC: UIViewController) -> UIViewControllerAnimatedTransitioning? {
-        if operation == .pop { return animator }
-        return original?.navigationController?(nav, animationControllerFor: operation, from: fromVC, to: toVC)
-    }
-
-    func navigationController(_ nav: UINavigationController,
-                              interactionControllerFor animation: UIViewControllerAnimatedTransitioning)
-        -> UIViewControllerInteractiveTransitioning? {
-        if animation === animator { return interaction }
-        return original?.navigationController?(nav, interactionControllerFor: animation)
-    }
-}
-
-/// The page leaves toward the side the finger moves to; the one below comes
-/// back from a little way off that side, out of a light dimming.
-private final class EdgeBackSlideAnimator: NSObject, UIViewControllerAnimatedTransitioning {
-    private let fromRight: Bool
-    init(fromRight: Bool) { self.fromRight = fromRight }
-
-    func transitionDuration(using context: UIViewControllerContextTransitioning?) -> TimeInterval { 0.32 }
-
-    func animateTransition(using context: UIViewControllerContextTransitioning) {
-        guard let fromView = context.view(forKey: .from), let toView = context.view(forKey: .to),
-              let toController = context.viewController(forKey: .to) else {
-            context.completeTransition(false)
-            return
-        }
-        let container = context.containerView
-        toView.frame = context.finalFrame(for: toController)
-        container.insertSubview(toView, belowSubview: fromView)
-        let width = container.bounds.width
-        let outward: CGFloat = fromRight ? -1 : 1
-        let dim = UIView(frame: toView.frame)
-        dim.backgroundColor = UIColor.black.withAlphaComponent(0.12)
-        container.insertSubview(dim, aboveSubview: toView)
-        toView.transform = CGAffineTransform(translationX: -outward * width * 0.3, y: 0)
-        fromView.layer.shadowColor = UIColor.black.cgColor
-        fromView.layer.shadowOpacity = 0.12
-        fromView.layer.shadowRadius = 8
-        UIView.animate(withDuration: transitionDuration(using: context), delay: 0,
-                       options: context.isInteractive ? .curveLinear : .curveEaseOut) {
-            fromView.transform = CGAffineTransform(translationX: outward * width, y: 0)
-            toView.transform = .identity
-            dim.alpha = 0
-        } completion: { _ in
-            let cancelled = context.transitionWasCancelled
-            fromView.transform = .identity
-            toView.transform = .identity
-            fromView.layer.shadowOpacity = 0
-            dim.removeFromSuperview()
-            if cancelled { toView.removeFromSuperview() }
-            context.completeTransition(cancelled == false)
-        }
     }
 }
 

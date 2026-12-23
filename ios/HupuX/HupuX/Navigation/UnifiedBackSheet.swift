@@ -129,7 +129,9 @@ private struct SheetBackGesture: UIViewControllerRepresentable {
 
         func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
             guard !isBusy, let host, host.presentedViewController == nil,
-                  let touched = touch.view else { return false }
+                  let touched = touch.view, let window = touched.window,
+                  EdgeBackPreferences.direction(at: touch.location(in: window), in: window) == nil
+            else { return false }
             return !sequence(first: touched, next: { $0.superview }).contains { view in
                 if view is any UITextInput, view.isFirstResponder { return true }
                 guard let scroll = view as? UIScrollView, scroll.isScrollEnabled else { return false }

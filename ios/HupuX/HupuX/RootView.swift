@@ -63,12 +63,13 @@ struct RootView: View {
             layout == .split,
             layout == .portrait && router.sidebarExpanded,
             router.hasDetail(router.selectedTab),
-            router.canPop
+            router.combinedPath(for: router.selectedTab).wrappedValue
         ]
     }
 
     private func updateEdgeBackRoot() {
         let router = router
+        WindowEdgeBack.navigationChanged()
         // The app moved somewhere (another tab, a page opened or closed): a swipe after this
         // is a new Back, never the second swipe of "再滑一次退出".
         EdgeBackRoot.disarmExit()
