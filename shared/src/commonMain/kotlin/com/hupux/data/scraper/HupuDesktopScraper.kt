@@ -2,6 +2,7 @@ package com.hupux.data.scraper
 
 import com.fleeksoft.ksoup.Ksoup
 import com.hupux.data.CookieStorage
+import com.hupux.data.ioDispatcher
 import com.hupux.data.nowMillis
 import com.hupux.data.model.Comment
 import com.hupux.data.model.MessageItem
@@ -21,6 +22,7 @@ import io.ktor.client.request.setBody
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.ContentType
 import io.ktor.http.contentType
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.add
@@ -45,7 +47,8 @@ data class DesktopRepliesPage(
     val totalPages: Int,
     val fid: String = "",
     val topicId: String = "",
-    val isRecommended: Boolean = false
+    val isRecommended: Boolean = false,
+    val lightReplies: List<Comment> = emptyList()
 )
 
 class HupuDesktopScraper(
@@ -156,7 +159,7 @@ class HupuDesktopScraper(
             ?: 0
     } catch (_: Exception) { 0 }
 
-    /** 登录状态下从桌面版拉取帖子评论，page=1 对应 /{tid}.html，page2+ 对应 /{tid}-{page}.html */
+    /** 桌面版公开分页，page=1 对应 /{tid}.html，page2+ 对应 /{tid}-{page}.html */
     @Throws(Exception::class)
     suspend fun fetchPostReplies(tid: String, page: Int = 1): DesktopRepliesPage {
         val url = if (page <= 1) "$BBS_BASE/$tid.html" else "$BBS_BASE/$tid-$page.html"
@@ -164,40 +167,40 @@ class HupuDesktopScraper(
         return parseDesktopReplies(html, page)
     }
 
-    private fun parseDesktopReplies(html: String, fetchedPage: Int): DesktopRepliesPage {
+    /** iOS 通过 URLSession 读取分页，复用相同的解析逻辑，避免在主线程解析整页 HTML。 */
+    @Throws(Exception::class)
+    suspend fun parseDesktopReplies(html: String, fetchedPage: Int): DesktopRepliesPage = withContext(ioDispatcher) {
         val json = BBS_NEXT_DATA_REGEX.find(html)?.groupValues?.get(1)
             ?: error("__NEXT_DATA__ not found in BBS page")
         val root = parseJsonObject(json)
             .obj("props")?.obj("pageProps") ?: error("props.pageProps not found")
-        val replies = root.obj("detail")?.obj("replies")
-            ?: return DesktopRepliesPage(emptyList(), "", fetchedPage, 1)
+        val detail = root.obj("detail") ?: error("detail not found")
+        val replies = detail.obj("replies") ?: error("detail.replies not found")
 
         val baseUrl     = replies.str("baseUrl") ?: ""
         val totalPages  = replies.int_("total") ?: 1
         val currentPage = replies.int_("current") ?: fetchedPage
-        val detail      = root.obj("detail")
-        val thread      = detail?.obj("thread")
+        val thread      = detail.obj("thread")
         val fid         = thread?.str("fid") ?: ""
         val topicId     = thread?.str("topicId") ?: ""
-        val isRecommended = detail?.bool_("isRecommended") ?: false
+        val isRecommended = detail.bool_("isRecommended") ?: false
 
         // 以 JSON 中的 quote 为准，旧页面仍可从 HTML 查找引用。
         val quoteMap by lazy { if ("quote-thread" in html) buildQuoteMap(html) else emptyMap() }
 
-        val list = replies.arr("list") ?: EmptyJsonArray
-        val comments = list.mapNotNull { el ->
+        fun parseReplies(list: JsonArray?) = list.orEmpty().mapNotNull { el ->
             val o = el.obj
-            if (o.bool_("isHidden") == true || o.bool_("isDelete") == true) return@mapNotNull null
+            if (o.bool_("isHidden") == true || o.bool_("isDelete") == true || o.bool_("isSelfDelete") == true) return@mapNotNull null
             val author = o.obj("author")
             val content = o.str("content") ?: ""
-            val pid = o.str("pid") ?: return@mapNotNull null
+            val pid = o.str("pid")?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
             val quote = o.replyQuote(if (o.obj("quote") == null) quoteMap[pid] else null)
             Comment(
                 pid           = pid,
                 username      = author?.str("puname") ?: "",
                 avatar        = author?.str("header") ?: "",
                 content       = content,
-                lights        = o.int_("count") ?: 0,
+                lights        = o.int_("allLightCount") ?: o.int_("count") ?: 0,
                 replyCount    = o.int_("replyNum") ?: 0,
                 time          = o.str("createdAtFormat") ?: "",
                 location      = o.str("location") ?: "",
@@ -208,8 +211,10 @@ class HupuDesktopScraper(
                 quotePid      = quote?.pid,
                 desktopPage   = currentPage
             )
-        }.distinctBy { it.pid }   // 虎扑 SSR 会把亮评重复列入 list，按 pid 去重避免重复 key
-        return DesktopRepliesPage(comments, baseUrl, currentPage, totalPages, fid, topicId, isRecommended)
+        }.distinctBy { it.pid }
+        val comments = parseReplies(replies.arr("list"))
+        val lights = if (currentPage == 1) parseReplies(detail.arr("lights")) else emptyList()
+        DesktopRepliesPage(comments, baseUrl, currentPage, totalPages, fid, topicId, isRecommended, lights)
     }
 
     private suspend fun fetch(url: String): String {

@@ -415,13 +415,9 @@ class HupuScraper(private val client: HttpClient) {
         val location = threadData.str("location") ?: ""
 
         val repliesData = pp.obj("initialRepliesData")
-        val lightReplies = repliesData?.arr("lightReplies") ?: EmptyJsonArray
-        val initialReplies = repliesData?.arr("initialReplies") ?: EmptyJsonArray
+        val lightReplies = repliesData?.arr("lightReplies").orEmpty().mapNotNull { parseComment(it.obj) }
+        val initialReplies = repliesData?.arr("initialReplies").orEmpty().mapNotNull { parseComment(it.obj) }
         val hasMore = repliesData?.bool_("initialHasMore") ?: false
-
-        val allComments = (lightReplies.toList() + initialReplies.toList()).map { el ->
-            parseComment(el.obj)
-        }
 
         return PostDetail(
             tid = tid.toLongOrNull() ?: 0L,
@@ -435,7 +431,8 @@ class HupuScraper(private val client: HttpClient) {
             replies = replies,
             topicName = topicName,
             location = location,
-            comments = allComments,
+            comments = lightReplies + initialReplies,
+            initialReplies = initialReplies,
             hasMoreComments = hasMore
         )
     }
@@ -777,15 +774,17 @@ class HupuScraper(private val client: HttpClient) {
         sb.toString()
     } catch (_: Exception) { "" }
 
-    private fun parseComment(o: JsonObject): Comment {
+    private fun parseComment(o: JsonObject): Comment? {
+        if (o.bool_("isHidden") == true || o.bool_("isDelete") == true || o.bool_("isSelfDelete") == true) return null
+        val pid = o.str("pid")?.takeIf { it.isNotBlank() } ?: return null
         val user = o.obj("user")
         val quote = o.replyQuote()
         return Comment(
-            pid = o.str("pid") ?: "",
+            pid = pid,
             username = user?.str("username") ?: "",
             avatar = user?.str("header") ?: "",
             content = o.str("content") ?: "",
-            lights = o.str("light")?.toIntOrNull() ?: 0,
+            lights = o.int_("allLightCount") ?: o.int_("light") ?: 0,
             replyCount = o.str("replies")?.toIntOrNull() ?: 0,
             time = o.str("createDt") ?: "",
             location = o.str("location") ?: "",

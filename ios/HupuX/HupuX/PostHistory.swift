@@ -15,6 +15,7 @@ final class PostHistory {
 
     enum Position: Codable, Equatable {
         case article(fraction: Double)
+        case highlight(pid: String)
         case comment(pid: String, page: Int, sort: Int)
     }
 

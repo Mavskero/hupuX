@@ -94,7 +94,9 @@ data class PostDetail(
     val desktopTotalPages: Int = 0,
     val fid: String = "",               // 版块 ID（桌面版回复需要）
     val topicId: String = "",           // 专区 ID（桌面版回复需要）
-    val isRecommended: Boolean = false  // 当前登录用户是否已推荐
+    val isRecommended: Boolean = false, // 当前登录用户是否已推荐
+    // 移动端首屏的时间线，保留与亮评重叠的楼层。comments 继续兼容使用合并列表的客户端。
+    val initialReplies: List<Comment> = comments
 )
 
 data class HotItem(

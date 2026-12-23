@@ -9,6 +9,19 @@
 import SwiftUI
 import Shared
 
+private extension Comment {
+    func likeCount(liked: Bool) -> Int { Int(lights) + (liked ? 1 : 0) }
+
+    /// 亮评候选跨越多个分页，服务端返回的顺序并非点赞数顺序。同一楼只在热评内部去重。
+    static func highlights(timeline: [Comment], candidates: [Comment], liked: Set<String>) -> [Comment] {
+        let ranked = (timeline + candidates).unique(by: \.pid).compactMap { comment -> (Comment, Int)? in
+            let count = comment.likeCount(liked: liked.contains(comment.pid))
+            return count > 10 ? (comment, count) : nil
+        }
+        return ranked.sorted { $0.1 > $1.1 }.prefix(10).map(\.0)
+    }
+}
+
 private extension View {
     /// iOS 27 上划会收起导航栏，进入下一层再返回时又会展开。不要让这段高度变化移动评论。
     @ViewBuilder func stableReplyInsets() -> some View {
@@ -26,7 +39,7 @@ struct PostDetailView: View {
     let resumeReading: Bool
 
     @State private var detail: PostDetail?            // 移动版：标题/正文/作者
-    @State private var desktop: DesktopRepliesPage?   // 桌面版：评论 + fid（登录后）
+    @State private var desktop: DesktopRepliesPage?   // 桌面版：时间线、亮评和互动所需的 fid
     @State private var comments: [Comment] = []
     @State private var likedPids: Set<String> = []
     @State private var isCollected = false
@@ -52,10 +65,11 @@ struct PostDetailView: View {
     @State private var commentPage = 1
     @State private var hasMoreComments = false
     @State private var loadingMoreComments = false
+    @State private var moreCommentsFailed = false
     @State private var viewerImage: ViewerImage?      // 全屏看图
 
     nonisolated private enum PostScrollTarget: Hashable, Sendable {
-        case body, comments, comment(String)
+        case body, highlight(String), comments, comment(String)
     }
 
     /// What a layout change must not lose (see `LayoutHandoff`).
@@ -112,7 +126,13 @@ struct PostDetailView: View {
 
     private var loggedIn: Bool { Deps.shared.cookieStorage.isLoggedIn }
     private var fid: String { desktop?.fid ?? "" }
-    private var canInteract: Bool { !fid.isEmpty }
+    private var canInteract: Bool { loggedIn && !fid.isEmpty }
+
+    private var highlights: [Comment] {
+        let lights = desktop?.lightReplies ?? []
+        return Comment.highlights(timeline: comments, candidates: lights.isEmpty ? detail?.comments ?? [] : lights,
+                                  liked: likedPids)
+    }
 
     private var displayedComments: [Comment] {
         switch sortMode {
@@ -132,21 +152,21 @@ struct PostDetailView: View {
                         headerCard(detail)
                             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { headerHeight = $0 }
                             .id(PostScrollTarget.body)
+                        let top = highlights
+                        if !top.isEmpty { highlightsSection(top) }
                         VStack(spacing: 8) {
                             commentsHeader(detail).id(PostScrollTarget.comments)
                             ForEach(displayedComments, id: \.pid) { c in
-                                CommentRow(
-                                    comment: c,
-                                    isLiked: likedPids.contains(c.pid),
-                                    onLike: canInteract ? { Task { await toggleLike(c) } } : nil,
-                                    onReply: canInteract && c.desktopPage > 0 ? { replyDraft = ReplyDraft(target: c) } : nil,
-                                    onSubReplies: c.pid.isEmpty ? nil : { openSubReplies(c) }
-                                )
-                                .equatable()
-                                .padding(.horizontal, 14)
-                                .id(PostScrollTarget.comment(c.pid))
+                                commentRow(c)
+                                    .padding(.horizontal, 14)
+                                    .id(PostScrollTarget.comment(c.pid))
                             }
-                            if loadingMoreComments { ProgressView().padding() }
+                            if loadingMoreComments {
+                                ProgressView().padding()
+                            } else if moreCommentsFailed && sortMode == 0 {
+                                Button("后续评论加载失败，点击重试") { Task { await loadMoreComments() } }
+                                    .font(Theme.font(14)).foregroundStyle(Theme.red).padding()
+                            }
                         }
                         .scrollTargetLayout()
                     }
@@ -155,9 +175,9 @@ struct PostDetailView: View {
                 }
                 // 离底部不到 1200pt 就加载下一页（评论数变了还在底部附近就接着加载）。
                 .onScrollGeometryChange(for: Int.self) { g in
-                    pendingPosition == nil && g.contentSize.height - g.visibleRect.maxY < 1200 ? comments.count : -1
+                    !loading && pendingPosition == nil && g.contentSize.height - g.visibleRect.maxY < 1200 ? comments.count : -1
                 } action: { _, count in
-                    if count >= 0 && sortMode == 0 { Task { await loadMoreComments() } }
+                    if count >= 0 && sortMode == 0 && !moreCommentsFailed { Task { await loadMoreComments() } }
                 }
                 .scrollPosition($scrollPosition)
                 .onScrollPhaseChange { previous, phase, context in
@@ -311,6 +331,37 @@ struct PostDetailView: View {
         .padding(.horizontal, 14)
     }
 
+    private func commentRow(_ c: Comment) -> some View {
+        CommentRow(
+            comment: c,
+            isLiked: likedPids.contains(c.pid),
+            onLike: canInteract ? { Task { await toggleLike(c) } } : nil,
+            onReply: canInteract && c.desktopPage > 0 ? { replyDraft = ReplyDraft(target: c) } : nil,
+            onSubReplies: c.pid.isEmpty ? nil : { openSubReplies(c) }
+        )
+        .equatable()
+    }
+
+    private func highlightsSection(_ top: [Comment]) -> some View {
+        let frame = RoundedRectangle(cornerRadius: 21, style: .continuous)
+        return VStack(spacing: 8) {
+            Label("热度 TOP \(top.count)", systemImage: "flame.fill")
+                .font(Theme.font(15, weight: .bold))
+                .foregroundStyle(Theme.red)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 6).padding(.top, 5)
+                .accessibilityAddTraits(.isHeader)
+            ForEach(top, id: \.pid) { c in
+                commentRow(c).id(PostScrollTarget.highlight(c.pid))
+            }
+        }
+        .scrollTargetLayout()
+        .padding(7)
+        .background(Theme.red.opacity(0.05), in: frame)
+        .overlay { frame.strokeBorder(Theme.red.opacity(0.65), lineWidth: 1.5).allowsHitTesting(false) }
+        .padding(.horizontal, 7)
+    }
+
     private func commentsHeader(_ post: PostDetail) -> some View {
         HStack(spacing: 6) {
             Text("全部评论").font(Theme.font(15, weight: .bold)).foregroundStyle(Theme.textPrimary)
@@ -359,6 +410,8 @@ struct PostDetailView: View {
         let position: PostHistory.Position?
         if y < 1 {
             position = nil
+        } else if y >= headerHeight, case .highlight(let pid) = scrollPosition.viewID(type: PostScrollTarget.self) {
+            position = .highlight(pid: pid)
         } else if y >= headerHeight, case .comment(let pid) = scrollPosition.viewID(type: PostScrollTarget.self) {
             position = .comment(pid: pid, page: commentPage, sort: sortMode)
         } else {
@@ -373,6 +426,12 @@ struct PostDetailView: View {
         switch pendingPosition {
         case .article(let fraction):
             scrollPosition.scrollTo(y: fraction * headerHeight)
+        case .highlight(let pid):
+            if highlights.contains(where: { $0.pid == pid }) {
+                scrollPosition.scrollTo(id: PostScrollTarget.highlight(pid), anchor: .top)
+            } else {
+                scrollPosition.scrollTo(y: headerHeight)
+            }
         case .comment(let pid, let page, let sort):
             // 避免重开长帖时一次拉取大量分页。找不到原楼时从评论区开始。
             while !comments.contains(where: { $0.pid == pid }), hasMoreComments,
@@ -401,18 +460,12 @@ struct PostDetailView: View {
                 pendingPosition = visit?.position
             }
             detail = mobile
-            // 亮评和第一页可能包含同一条回复，滚动定位和 ForEach 都要求 pid 唯一。
-            comments = mobile.comments.unique(by: \.pid)
-            hasMoreComments = mobile.hasMoreComments
+            // 只用正序楼层构建时间线。亮评即使来自后续分页，也要等翻到该页才在时间线出现。
+            comments = mobile.initialReplies.unique(by: \.pid)
+            hasMoreComments = mobile.hasMoreComments || Int(mobile.replies) > comments.count
             commentPage = 1
-            if loggedIn {
-                if let d = try? await Deps.shared.desktopScraper.fetchPostReplies(tid: tid, page: 1) {
-                    desktop = d
-                    comments = d.comments
-                    isRecommended = d.isRecommended
-                    hasMoreComments = d.currentPage < d.totalPages
-                    commentPage = 1
-                }
+            if loggedIn || (hasMoreComments && comments.count < 20) {
+                await reloadComments()
             }
         } catch {
             errorText = error.localizedDescription
@@ -420,32 +473,66 @@ struct PostDetailView: View {
         loading = false
     }
 
+    private static func fetchPage(tid: String, page: Int) async throws -> DesktopRepliesPage {
+        let suffix = page == 1 ? "" : "-\(page)"
+        guard let id = Int64(tid), id > 0, page > 0,
+              let url = URL(string: "https://bbs.hupu.com/\(id)\(suffix).html") else {
+            throw URLError(.badURL)
+        }
+        var request = URLRequest(url: url, timeoutInterval: 20)
+        request.setValue("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36", forHTTPHeaderField: "User-Agent")
+        request.setValue("zh-CN,zh;q=0.9", forHTTPHeaderField: "Accept-Language")
+        request.setValue("https://bbs.hupu.com/", forHTTPHeaderField: "Referer")
+        let cookie = Deps.shared.cookieStorage.effectiveCookie
+        if !cookie.isEmpty { request.setValue(cookie, forHTTPHeaderField: "Cookie") }
+        let (data, response) = try await URLSession.shared.data(for: request)
+        guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw URLError(.badServerResponse) }
+        return try await Deps.shared.desktopScraper.parseDesktopReplies(
+            html: String(decoding: data, as: UTF8.self), fetchedPage: Int32(page)
+        )
+    }
+
     private func loadMoreComments() async {
         guard !loadingMoreComments, hasMoreComments else { return }
         loadingMoreComments = true
+        moreCommentsFailed = false
         let next = commentPage + 1
         var existing = Set(comments.map(\.pid))
-        do {
-            if canInteract {
-                let d = try await Deps.shared.desktopScraper.fetchPostReplies(tid: tid, page: Int32(next))
-                comments += d.comments.filter { existing.insert($0.pid).inserted }
-                hasMoreComments = d.currentPage < d.totalPages
-            } else {
-                let pair = try await Deps.shared.hupuScraper.fetchReplyList(tid: tid, page: Int32(next))
-                let more = (pair.first as? [Comment]) ?? []
-                comments += more.filter { existing.insert($0.pid).inserted }
-                hasMoreComments = (pair.second as? KotlinBoolean)?.boolValue ?? false
-            }
-            commentPage = next
-        } catch {}
-        loadingMoreComments = false
+        defer { loadingMoreComments = false }
+        // 移动版有时忽略 page 并重复返回第一页。桌面版公开分页同时适用于游客和登录用户。
+        let page: [Comment]
+        let hasMore: Bool
+        if let d = try? await Self.fetchPage(tid: tid, page: next),
+           Int(d.currentPage) == next {
+            page = d.comments
+            hasMore = d.currentPage < d.totalPages
+        } else if let pair = try? await Deps.shared.hupuScraper.fetchReplyList(tid: tid, page: Int32(next)) {
+            page = pair.first as? [Comment] ?? []
+            hasMore = pair.second?.boolValue ?? false
+        } else {
+            moreCommentsFailed = !Task.isCancelled
+            return
+        }
+        guard !Task.isCancelled, commentPage + 1 == next else { return }
+        let more = page.filter { existing.insert($0.pid).inserted }
+        guard !more.isEmpty || (page.isEmpty && !hasMore) else {
+            moreCommentsFailed = true
+            return
+        }
+        comments += more
+        hasMoreComments = hasMore
+        commentPage = next
     }
 
     private func reloadComments() async {
-        guard loggedIn, let d = try? await Deps.shared.desktopScraper.fetchPostReplies(tid: tid, page: 1) else { return }
+        guard let d = try? await Self.fetchPage(tid: tid, page: 1),
+              !Task.isCancelled, d.currentPage == 1, !d.comments.isEmpty || comments.isEmpty else { return }
         desktop = d
         comments = d.comments
         isRecommended = d.isRecommended
+        commentPage = 1
+        hasMoreComments = d.currentPage < d.totalPages
+        moreCommentsFailed = false
     }
 
     private func toggleLike(_ c: Comment) async {
@@ -755,7 +842,7 @@ struct CommentCardView: View {
     }
 
     @ViewBuilder private var likeButton: some View {
-        let count = comment.lights + (isLiked ? 1 : 0)
+        let count = comment.likeCount(liked: isLiked)
         if let onLike {
             Button(action: onLike) {
                 Text("👍 \(count)").font(Theme.font(12)).foregroundStyle(isLiked ? Theme.red : Theme.textTertiary)
